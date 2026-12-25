@@ -37,6 +37,12 @@ def require_at_least(name: str, value: object, minimum: float) -> None:
         raise InvalidValueError(f"{name} must be >= {minimum}, got {value}")
 
 
+def require_between(name: str, value: object, minimum: float, maximum: float) -> None:
+    """Accept only finite numbers in the range."""
+    if not minimum <= _finite_number(name, value) <= maximum:
+        raise InvalidValueError(f"{name} must be between {minimum} and {maximum}, got {value}")
+
+
 def require_positive(name: str, value: object, maximum: float = math.inf) -> None:
     """Accept only finite numbers above zero and not above ``maximum``."""
     if not 0 < _finite_number(name, value) <= maximum:

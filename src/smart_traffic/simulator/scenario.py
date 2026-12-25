@@ -47,6 +47,7 @@ class ScenarioOptions:
     seed: int = 1
     accident: bool = False
     emergencies: bool = False
+    missed_events: float = 0
 
 
 def simulate_example_city(started_at: datetime, options: ScenarioOptions) -> TrafficSimulation:
@@ -58,6 +59,7 @@ def simulate_example_city(started_at: datetime, options: ScenarioOptions) -> Tra
         links=example_roads(),
         accidents=[EXAMPLE_ACCIDENT] if options.accident else [],
         emergencies=EXAMPLE_EMERGENCIES if options.emergencies else [],
+        missed_events=options.missed_events,
     )
 
 

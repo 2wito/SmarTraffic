@@ -30,10 +30,19 @@ type CityFactory = Callable[..., City]
 def make_city(tmp_path: Path) -> Iterator[CityFactory]:
     connections: list[sqlite3.Connection] = []
 
-    def factory(*, adaptive: bool = True, accident: bool = False, emergency: bool = False) -> City:
+    def factory(
+        *,
+        adaptive: bool = True,
+        accident: bool = False,
+        emergency: bool = False,
+        seed: int = 1,
+        missed_events: float = 0,
+    ) -> City:
         connection = open_connection(tmp_path / f"city{len(connections)}.db")
         connections.append(connection)
-        options = ScenarioOptions(accident=accident, emergencies=emergency)
+        options = ScenarioOptions(
+            seed=seed, accident=accident, emergencies=emergency, missed_events=missed_events
+        )
         return build_city(connection, START, options, ControlPolicy(is_adaptive=adaptive))
 
     yield factory
@@ -132,3 +141,30 @@ def test_accident_is_reported_until_traffic_moves(make_city: CityFactory, adapti
     ends_at = EXAMPLE_ACCIDENT.starts_after + EXAMPLE_ACCIDENT.duration
     assert EXAMPLE_ACCIDENT.starts_after < reported[0] < ends_at
     assert ends_at - timedelta(seconds=10) <= reported[-1] <= ends_at + timedelta(minutes=4)
+
+
+def test_sensors_that_miss_vehicles_do_not_flood_the_operator_with_alerts() -> None:
+    options = ScenarioOptions(missed_events=0.05)
+    results = compare_controls(options, timedelta(minutes=30), runs=2)
+
+    wave = results[Lights.GREEN_WAVE]
+    assert wave.alerts <= 3  # in three junction hours
+    assert wave.total.average_wait < 0.9 * results[Lights.PLANNED].total.average_wait
+
+
+@pytest.mark.parametrize("seed", range(5))
+def test_accident_is_found_even_when_sensors_miss_vehicles(
+    make_city: CityFactory, seed: int
+) -> None:
+    city = make_city(accident=True, seed=seed, missed_events=0.1)
+    found_at = [
+        city.clock.now() - START
+        for _ in run(city)
+        for alert in city.application.alerts.list_active(EXAMPLE_ACCIDENT.junction_id)
+        if alert.movement_id == EXAMPLE_ACCIDENT.movement_id
+        and alert.kind is AlertKind.POSSIBLE_INCIDENT
+    ]
+
+    ends_at = EXAMPLE_ACCIDENT.starts_after + EXAMPLE_ACCIDENT.duration
+    assert found_at
+    assert found_at[0] < ends_at

@@ -5,7 +5,6 @@ from dataclasses import dataclass
 from datetime import timedelta
 from random import Random
 
-from smart_traffic.domain.errors import InvalidValueError
 from smart_traffic.domain.validation import require_at_least, require_duration
 
 ONE_MINUTE = timedelta(minutes=1)
@@ -48,10 +47,3 @@ class Demand:
             moment += random.expovariate(self.peak_per_minute) * ONE_MINUTE
             if random.random() * self.peak_per_minute < self.rate_at(moment):
                 return moment
-
-
-def constant_demand(per_minute: float) -> Demand:
-    """Return a demand that does not change over time."""
-    if per_minute < 0:
-        raise InvalidValueError(f"per_minute must not be negative, got {per_minute}")
-    return Demand(per_minute, per_minute)

@@ -16,6 +16,9 @@ from smart_traffic.domain.sensor_event import SensorEvent, SensorEventType
 from smart_traffic.domain.signal import LONGEST_CYCLE
 from smart_traffic.infrastructure.sqlite.alert_repository import SqliteAlertRepository
 from smart_traffic.infrastructure.sqlite.congestion_repository import SqliteCongestionRepository
+from smart_traffic.infrastructure.sqlite.green_period_repository import (
+    SqliteGreenPeriodRepository,
+)
 from smart_traffic.infrastructure.sqlite.junction_repository import SqliteJunctionRepository
 from smart_traffic.infrastructure.sqlite.sensor_event_repository import (
     SqliteSensorEventRepository,
@@ -38,6 +41,7 @@ def test_left_turn_that_fills_up_gets_the_highest_priority(
         junctions,
         events,
         congestion,
+        SqliteGreenPeriodRepository(connection),
         alert_monitor=AlertMonitor(SqliteAlertRepository(connection), AlertRule()),
         clock=clock,
         model=CongestionModel(),
@@ -70,7 +74,7 @@ def test_left_turn_that_fills_up_gets_the_highest_priority(
 def test_default_forgetting_time_leaves_room_for_the_longest_alert_limit() -> None:
     longest_cycle = timing(LONGEST_CYCLE.total_seconds())
 
-    assert AnalysisPolicy().forget_after >= 2 * AlertRule().limit(longest_cycle)
+    assert AnalysisPolicy().queue_rules.forget_after >= 2 * AlertRule().limit(longest_cycle)
 
 
 def test_default_policies_agree_on_how_late_an_event_may_be() -> None:

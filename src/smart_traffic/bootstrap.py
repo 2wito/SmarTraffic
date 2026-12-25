@@ -60,6 +60,7 @@ def build_application(connection: sqlite3.Connection, clock: Clock) -> Applicati
             junctions,
             events,
             congestion,
+            SqliteGreenPeriodRepository(connection),
             alert_monitor=AlertMonitor(alerts, AlertRule()),
             clock=clock,
             model=CongestionModel(),

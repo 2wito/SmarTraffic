@@ -34,8 +34,9 @@ the share of vehicles that must stop from 72% to 38%.
 These numbers describe the simulator. In the field, the US Federal Highway
 Administration reports [more than 10% shorter travel times on
 average](https://www.fhwa.dot.gov/everydaycounts/technology/adsc), and more where the old
-timing was poor. In a one-off test, the control stayed ahead of the planned lights even
-with 20% of the sensor events lost, but false alerts became frequent from 2% on.
+timing was poor. With
+5% of the sensor events lost (`compare --missed-events 5`), the average wait is 25.7 s,
+with about one false alert per junction in three hours.
 
 ## Setup (Windows, Python 3.12 or later)
 
@@ -92,6 +93,7 @@ with its peak in the middle, and a road that is blocked from minute 3 to minute 
 | `--seed` | The same number gives the same vehicles | 1 |
 | `--accident` | Block the road from the east in `park` | Off |
 | `--emergency` | An emergency vehicle in `station` every 5 minutes | Off |
+| `--missed-events` | Percentage of events that the sensors miss | 0 |
 | `--fixed-lights` | Ignore the traffic, for comparison | Off |
 | `--no-green-wave` | Every junction decides alone | Off |
 | `--database` | Keep the data in a new file | Temporary |

@@ -1,9 +1,12 @@
 """SQLite storage of the green lights."""
 
 import sqlite3
+from collections.abc import Sequence
+from datetime import datetime
 
 from smart_traffic.domain.identifiers import JunctionId, PhaseId
 from smart_traffic.domain.junction_signal import GreenPeriod, SignalMode
+from smart_traffic.domain.signal import LONGEST_CYCLE
 from smart_traffic.infrastructure.sqlite.time_conversion import (
     from_microseconds,
     to_microseconds,
@@ -43,12 +46,35 @@ class SqliteGreenPeriodRepository:
             """,
             (junction_id,),
         ).fetchone()
-        if row is None:
-            return None
-        return GreenPeriod(
-            junction_id=junction_id,
-            phase_id=PhaseId(row["phase_id"]),
-            started_at=from_microseconds(row["started_at_us"]),
-            ends_at=from_microseconds(row["ends_at_us"]),
-            mode=SignalMode(row["mode"]),
+        return None if row is None else _to_period(row)
+
+    def list_between(
+        self, junction_id: JunctionId, start: datetime, end: datetime
+    ) -> Sequence[GreenPeriod]:
+        """Return the lights that were green between the times, oldest first."""
+        rows = self._connection.execute(
+            """
+            SELECT * FROM green_periods
+            WHERE junction_id = ? AND started_at_us < ? AND ends_at_us > ?
+                AND started_at_us > ?
+            ORDER BY started_at_us
+            """,
+            (
+                junction_id,
+                to_microseconds(end),
+                to_microseconds(start),
+                # Lets the index skip old lights. No green lasts this long.
+                to_microseconds(start - 2 * LONGEST_CYCLE),
+            ),
         )
+        return [_to_period(row) for row in rows]
+
+
+def _to_period(row: sqlite3.Row) -> GreenPeriod:
+    return GreenPeriod(
+        junction_id=JunctionId(row["junction_id"]),
+        phase_id=PhaseId(row["phase_id"]),
+        started_at=from_microseconds(row["started_at_us"]),
+        ends_at=from_microseconds(row["ends_at_us"]),
+        mode=SignalMode(row["mode"]),
+    )

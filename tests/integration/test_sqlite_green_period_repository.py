@@ -61,3 +61,17 @@ def test_light_stored_last_is_the_latest_even_if_the_clock_went_back(
 def test_unknown_phase_is_refused(repository: SqliteGreenPeriodRepository) -> None:
     with pytest.raises(sqlite3.IntegrityError):
         repository.save(replace(GREEN, phase_id=PhaseId("ghost")))
+
+
+def test_lights_that_overlap_a_period_are_listed_in_order(
+    repository: SqliteGreenPeriodRepository,
+) -> None:
+    def green(start: float, end: float, junction_id: JunctionId = J1) -> GreenPeriod:
+        times = (NOON + timedelta(seconds=start), NOON + timedelta(seconds=end))
+        return GreenPeriod(junction_id, PhaseId("east_west_left"), *times, SignalMode.FIXED)
+
+    before, first, last, after = green(-20, 0), green(-5, 5), green(50, 70), green(60, 80)
+    for period in (after, last, first, before, green(1, 9, J2)):
+        repository.save(period)
+
+    assert repository.list_between(J1, NOON, NOON + timedelta(minutes=1)) == [first, last]

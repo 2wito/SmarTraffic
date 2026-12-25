@@ -82,6 +82,9 @@ def test_missing_folder_is_explained(tmp_path: Path, capsys: pytest.CaptureFixtu
         ["--speed", "nan"],
         ["--speed", "inf"],
         ["--seed", "x"],
+        ["--missed-events", "-1"],
+        ["--missed-events", "101"],
+        ["--missed-events", "nan"],
     ],
 )
 def test_impossible_options_are_rejected(arguments: list[str]) -> None:
@@ -165,7 +168,7 @@ def test_comparison_shows_every_kind_of_lights(capsys: pytest.CaptureFixture[str
     for place in ("all", "center", "station", "park"):
         for lights in ("fixed, equal", "fixed, planned", "smart", r"smart \+ wave"):
             assert re.search(rf"^{place} +{lights} +[\d.]+s +\d+s +\d+$", output, re.MULTILINE)
-    shares = re.findall(r"^(?:fixed, \w+|smart|smart \+ wave) +\d+% +[\d.]+s$", output, re.M)
+    shares = re.findall(r"^(?:fixed, \w+|smart|smart \+ wave) +\d+% +[\d.]+s +\d+$", output, re.M)
     assert len(shares) == len(Lights)
 
 

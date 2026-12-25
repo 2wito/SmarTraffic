@@ -3,13 +3,14 @@ from datetime import UTC, datetime, timedelta
 from itertools import pairwise
 
 import pytest
+from tests.builders import constant_demand
 
 from smart_traffic.domain.errors import InvalidValueError
 from smart_traffic.domain.identifiers import JunctionId, MovementId
 from smart_traffic.domain.junction import Junction
 from smart_traffic.domain.road_link import RoadLink
 from smart_traffic.domain.sensor_event import SensorEvent, SensorEventType
-from smart_traffic.simulator.demand import Demand, constant_demand
+from smart_traffic.simulator.demand import Demand
 from smart_traffic.simulator.simulation import (
     STEP,
     Accident,
@@ -263,3 +264,30 @@ def test_some_vehicles_turn_off_before_the_next_junction(make_junction: Junction
     first, second = simulation.lanes[J1, NORTH], simulation.lanes[j2, NORTH]
     assert second.from_junction.vehicles == pytest.approx(first.served / 2, rel=0.3)
     assert second.from_junction.stopped == 0
+
+
+def reported_share(make_junction: JunctionFactory, missed: float) -> float:
+    junction = make_junction()
+    demand = {movement.movement_id: constant_demand(20) for movement in junction.movements}
+    simulation = TrafficSimulation(
+        [SimulatedJunction(junction, demand)], START, 1, missed_events=missed
+    )
+    everything = frozenset(demand)
+    events = [event for _ in range(1200) for event in simulation.step({J1: everything})]
+    happened = sum(2 * lane.served + lane.waiting for lane in simulation.lanes.values())
+    return len(events) / happened
+
+
+@pytest.mark.parametrize("missed", [0, 0.1, 1])
+def test_sensors_miss_the_given_share_of_events(
+    make_junction: JunctionFactory, missed: float
+) -> None:
+    assert reported_share(make_junction, missed) == pytest.approx(1 - missed, abs=0.02)
+
+
+@pytest.mark.parametrize("missed", [-0.1, 1.1, float("nan")])
+def test_impossible_share_of_missed_events_is_rejected(
+    make_junction: JunctionFactory, missed: float
+) -> None:
+    with pytest.raises(InvalidValueError, match="missed_events"):
+        reported_share(make_junction, missed)

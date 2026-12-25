@@ -11,7 +11,7 @@ from smart_traffic.domain.identifiers import EventId, JunctionId, MovementId
 from smart_traffic.domain.junction import Junction
 from smart_traffic.domain.road_link import RoadLink
 from smart_traffic.domain.sensor_event import SensorEvent, SensorEventType
-from smart_traffic.domain.validation import require_duration
+from smart_traffic.domain.validation import require_between, require_duration
 from smart_traffic.simulator.demand import Demand
 from smart_traffic.simulator.lane import Lane
 
@@ -79,7 +79,11 @@ class TrafficSimulation:
         links: Sequence[RoadLink] = (),
         accidents: Sequence[Accident] = (),
         emergencies: Sequence[EmergencyCall] = (),
+        missed_events: float = 0,
     ) -> None:
+        require_between("missed_events", missed_events, 0, 1)
+        self._missed_events = missed_events
+        self._sensor_random = Random(f"{seed}/sensors")
         self._started_at = started_at
         self._elapsed = timedelta(0)
         self._accidents = tuple(accidents)
@@ -138,7 +142,11 @@ class TrafficSimulation:
                 if event_type is SensorEventType.VEHICLE_DEPARTED:
                     self._send_on((junction_id, movement_id), moment)
         self._elapsed = end
-        return sorted(events, key=lambda event: event.occurred_at)
+        reported = [event for event in events if not self._is_missed()]
+        return sorted(reported, key=lambda event: event.occurred_at)
+
+    def _is_missed(self) -> bool:
+        return self._missed_events > 0 and self._sensor_random.random() < self._missed_events
 
     def change_queue(self, junction_id: JunctionId, movement_id: MovementId, change: int) -> int:
         """Add waiting vehicles, or remove them if ``change`` is negative.

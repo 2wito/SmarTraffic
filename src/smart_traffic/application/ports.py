@@ -97,12 +97,22 @@ class AlertRepository(Protocol):
         """Return the active alerts of the junction, longest running first."""
         ...
 
+    def count(self) -> int:
+        """Return how many alerts were ever raised, in all junctions."""
+        ...
+
 
 class GreenPeriodRepository(Protocol):
     """History of the green lights."""
 
     def save(self, period: GreenPeriod) -> None:
         """Store a green light, or its new end if it was already stored."""
+        ...
+
+    def list_between(
+        self, junction_id: JunctionId, start: datetime, end: datetime
+    ) -> Sequence[GreenPeriod]:
+        """Return the lights that were green between the times, oldest first."""
         ...
 
     def get_latest(self, junction_id: JunctionId) -> GreenPeriod | None:

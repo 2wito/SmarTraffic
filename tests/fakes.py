@@ -96,6 +96,9 @@ class InMemoryAlerts:
     def list_active(self, junction_id: JunctionId) -> Sequence[Alert]:
         return [alert for alert in self.active if alert.junction_id == junction_id]
 
+    def count(self) -> int:
+        return len(self.active) + len(self.resolved)
+
 
 class InMemoryGreens:
     def __init__(self) -> None:
@@ -103,6 +106,16 @@ class InMemoryGreens:
 
     def save(self, period: GreenPeriod) -> None:
         self.stored[period.junction_id, period.started_at] = period
+
+    def list_between(
+        self, junction_id: JunctionId, start: datetime, end: datetime
+    ) -> Sequence[GreenPeriod]:
+        matching = [
+            item
+            for item in self.stored.values()
+            if item.junction_id == junction_id and item.started_at < end and item.ends_at > start
+        ]
+        return sorted(matching, key=lambda item: item.started_at)
 
     def get_latest(self, junction_id: JunctionId) -> GreenPeriod | None:
         matching = [item for item in self.stored.values() if item.junction_id == junction_id]

@@ -80,6 +80,13 @@ def _parse(arguments: Sequence[str] | None) -> argparse.Namespace:
         command.add_argument(
             "--emergency", action="store_true", help="an emergency vehicle every 5 minutes"
         )
+        command.add_argument(
+            "--missed-events",
+            type=_percentage,
+            default=0,
+            metavar="PERCENT",
+            help="share of events that the sensors miss",
+        )
     for command in (serve, simulate):
         command.add_argument(
             "--fixed-lights", action="store_true", help="ignore the traffic, for comparison"
@@ -91,7 +98,12 @@ def _parse(arguments: Sequence[str] | None) -> argparse.Namespace:
 
 
 def _scenario(options: argparse.Namespace) -> ScenarioOptions:
-    return ScenarioOptions(options.seed, options.accident, options.emergency)
+    return ScenarioOptions(
+        seed=options.seed,
+        accident=options.accident,
+        emergencies=options.emergency,
+        missed_events=options.missed_events / 100,
+    )
 
 
 def _control_policy(options: argparse.Namespace) -> ControlPolicy:
@@ -112,6 +124,13 @@ def _runs(text: str) -> int:
     if not 1 <= runs <= MOST_RUNS:
         raise argparse.ArgumentTypeError(f"must be from 1 to {MOST_RUNS}")
     return runs
+
+
+def _percentage(text: str) -> float:
+    percentage = float(text)
+    if not 0 <= percentage <= 100:  # noqa: PLR2004
+        raise argparse.ArgumentTypeError("must be from 0 to 100")
+    return percentage
 
 
 def _speed(text: str) -> float:
@@ -182,12 +201,17 @@ def _format_comparison(results: dict[Lights, CityResult]) -> str:
                 f"{item.average_wait.total_seconds():>8.1f}s"
                 f"{item.longest_wait.total_seconds():>8.0f}s{item.turned_away:>9}"
             )
-    lines += ["", f"{'Main road, after the first junction':<36}{'Stopped':>9}{'Average':>9}"]
+    lines += [
+        "",
+        f"{'Main road, after the first junction':<36}{'Stopped':>9}{'Average':>9}{'Alerts':>9}",
+    ]
     for lights, result in results.items():
         road = result.main_road
         vehicles = max(road.vehicles, 1)
         average = road.total_wait.total_seconds() / vehicles
-        lines.append(f"{lights:<36}{road.stopped / vehicles:>9.0%}{average:>8.1f}s")
+        lines.append(
+            f"{lights:<36}{road.stopped / vehicles:>9.0%}{average:>8.1f}s{result.alerts:>9}"
+        )
     return "\n".join(lines)
 
 

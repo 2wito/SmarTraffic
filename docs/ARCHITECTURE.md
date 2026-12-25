@@ -83,10 +83,16 @@ The weights are starting points in `CongestionModel`, not calibrated values.
 The queue is derived from arrivals and departures, so missed detections matter:
 
 - A departure from an empty queue is ignored.
+- **Proof on green:** when a green light has let vehicles through and then nobody leaves
+  for 6 seconds, the lane must be empty. Up to 3 vehicles still counted, or 20% of those
+  that passed, are dropped as missed departures. If more are left, a road that has just
+  been blocked is more likely, and they are kept.
 - A vehicle that waited over an hour is assumed to have left undetected.
-- A missed departure on a busy movement keeps the queue one vehicle too long.
 - After a restart, two hours of events are read back. A queue that never emptied
   during that time may be underestimated.
+
+Each judgement is made for a fixed moment and remembered, so the result does not depend
+on when the analysis happens to run.
 
 Pedestrian and emergency events do not affect the score. The signal control uses
 them.
@@ -208,8 +214,9 @@ whole microseconds since 1970 in UTC.
 ## Known limits
 
 - The green wave looks only one junction back, and the travel time is fixed.
-- Missed vehicles stay in the measured queue. The control copes with it, but false alerts
-  become frequent once about 2% of the events are lost.
+- A single missed departure on a quiet road looks like a stuck vehicle until the next one
+  passes. This causes most of the remaining false alerts: about 0.1 per junction and hour
+  when 2% of the events are lost.
 - The junctions are defined in `simulator/scenario.py`. There is no screen or file to
   configure them.
 - Pedestrian requests are supported but not simulated. The minimum green of 10 seconds

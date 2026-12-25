@@ -4,9 +4,10 @@ from datetime import timedelta
 from random import Random
 
 import pytest
+from tests.builders import constant_demand
 
 from smart_traffic.domain.errors import InvalidValueError
-from smart_traffic.simulator.demand import Demand, constant_demand
+from smart_traffic.simulator.demand import Demand
 
 MINUTE = timedelta(minutes=1)
 

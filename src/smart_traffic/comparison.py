@@ -68,10 +68,12 @@ class CityResult:
         junctions: What the vehicles experienced at each junction.
         main_road: Waits of the vehicles that came from another junction. The green
             wave is meant for them.
+        alerts: Number of alerts that were raised.
     """
 
     junctions: dict[JunctionId, TrafficResult] = field(default_factory=dict)
     main_road: WaitStatistics = field(default_factory=WaitStatistics)
+    alerts: int = 0
 
     @property
     def total(self) -> TrafficResult:
@@ -121,6 +123,7 @@ def _measure(
         ):
             city = build_city(connection, ANY_DAY, scenario, policy)
             city.runner.run(duration)
+            result.alerts += city.application.alerts.count()
             for (junction_id, _), lane in city.simulation.lanes.items():
                 so_far = result.junctions.get(junction_id, TrafficResult())
                 result.junctions[junction_id] = so_far.including(lane)
