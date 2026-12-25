@@ -125,7 +125,18 @@ docker compose up --build
 
 <div dir="rtl">
 
-הדשבורד עולה באותה כתובת, <http://localhost:8000>, והנתונים נשמרים ב-PostgreSQL. ‏Ctrl+C עוצר. כל הפעלה מתחילה עיר חדשה ומוחקת את נתוני ההפעלה הקודמת.
+הדשבורד עולה באותה כתובת, <http://localhost:8000>. ‏Ctrl+C עוצר, וההפעלה הבאה ממשיכה מאותו מקום. `docker compose down --volumes` מוחק הכול ומתחיל עיר חדשה.
+
+כך המערכת רצה כמה שירותים נפרדים, שכל אחד מהם יכול ליפול ולחזור לבד:
+
+| שירות | תפקיד | מה קורה כשהוא נופל |
+|---|---|---|
+| `connector` | שולח את אירועי החיישנים לתור | זמן העיר נעצר, וממשיך מאותו מקום |
+| `ingest` | מעביר אירועים מהתור למסד הנתונים | האירועים מחכים בתור, ואין התראות שווא |
+| `controller` | מודד עומס ומחליט על הרמזורים | עותק נוסף, אם הופעל, תופס את מקומו |
+| `dashboard` | מציג ומקבל פקודות | הרמזורים ממשיכים כרגיל |
+
+הדשבורד מציג איזה שירות לא פועל. אפשר לנסות: `docker compose kill ingest`, ואז `docker compose up -d ingest`.
 
 ### מה אפשר לעשות בדשבורד
 
@@ -208,9 +219,10 @@ flowchart LR
 src/smart_traffic/
 ├── domain/            entities and rules: junction, signal, queue, score, alert, road
 ├── application/       ingestion, analysis, alerting, control, forecast, overview, ports
-├── infrastructure/    clock, internet time, sql/ (shared), sqlite/, postgres/
+├── infrastructure/    clock, internet time, sql/ (shared), sqlite/, postgres/, messaging/
 ├── api/               web API, static/ holds the dashboard
 ├── simulator/         vehicles, demand, scenario, runner
+├── roles/             the separate services: connector, ingest, controller, dashboard
 ├── bootstrap.py       connects the layers
 ├── city.py            the example city, ready to run
 ├── live.py            keeps the city running for the dashboard
@@ -220,6 +232,7 @@ tests/
 ├── unit/              one part at a time, without a database
 ├── integration/       both databases, internet time, threads, command line
 ├── scenarios/         the whole city, second by second
+├── cluster/           real processes that crash, with a real database and queue
 ├── ui/                use cases in a real browser
 └── architecture/      rules about imports
 ```
@@ -240,7 +253,7 @@ tests/
 
 <div dir="rtl">
 
-- **679 בדיקות**, כיסוי קוד של 99%.
+- **733 בדיקות**, כיסוי קוד של 99%.
 - **בטיחות:** מעקב אחרי כל רמזור, שנייה אחר שנייה, במשך 20 דקות עם תאונה ורכבי חירום. אף פעם אין ירוק מתנגש.
 - **דיוק:** התור שהמערכת מחשבת זהה לתור האמיתי בסימולטור, כל עוד החיישנים לא מפספסים. כשהם מפספסים, הוא מתקן את עצמו באור הירוק הבא.
 - **ממשק:** תרחישי שימוש בדפדפן אמיתי: כיבוי והדלקה, שינוי מהירות, הוספת רכבים, תאונה, ניתוק מהשרת, מקלדת ומסכים מ־320 עד 1920 פיקסלים. הבדיקות משתמשות ב־Chrome או ב־Edge שמותקן במחשב.

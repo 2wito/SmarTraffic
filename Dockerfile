@@ -10,8 +10,6 @@ COPY --from=build /app /app
 ENV PATH=/app/bin:$PATH PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 USER 10001
 EXPOSE 8000
-HEALTHCHECK --interval=10s --timeout=5s --start-period=30s --retries=3 \
-    CMD ["python", "-c", "import urllib.request as r; r.urlopen('http://127.0.0.1:8000/api/health', timeout=4)"]
 ENTRYPOINT ["python", "-m", "smart_traffic"]
-# Only the container listens on all addresses. The published port decides who gets in.
-CMD ["serve", "--host", "0.0.0.0"]
+# The same image runs every service. See compose.yaml.
+CMD ["dashboard"]

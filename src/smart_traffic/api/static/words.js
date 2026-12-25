@@ -57,3 +57,9 @@ export function queueChangeResult(asked, changed) {
   const verb = changed > 0 ? "הוספת" : "הורדת";
   return changed === asked ? `${verb} ${cars}.` : `${verb} ${cars}, והנתיב מלא.`;
 }
+
+export const PARTS = {
+  connector: "מחבר הנתונים",
+  ingest: "קליטת האירועים",
+  controller: "בקר הרמזורים",
+};

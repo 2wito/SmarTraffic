@@ -8,6 +8,7 @@ from playwright.sync_api import Locator, Page, expect
 from tests.ui.conftest import Site, SiteFactory
 
 from smart_traffic.api.system import LiveSettings
+from smart_traffic.application.city import CityPart
 from smart_traffic.domain.identifiers import JunctionId
 
 pytestmark = pytest.mark.ui
@@ -243,6 +244,21 @@ def test_lost_connection_is_announced_and_recovers(page: Page, make_site: SiteFa
 
 
 # Layout and accessibility
+
+
+def test_stopped_service_is_named_until_it_works_again(
+    page: Page, site: Site, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    message = page.locator("#connection")
+    page.goto(site.url)
+    expect(page.locator(".junction")).to_have_count(3)
+    expect(message).to_be_hidden()
+
+    with monkeypatch.context() as failure:
+        failure.setattr(site.city, "list_stopped_parts", lambda: [CityPart.INGEST])
+        expect(message).to_contain_text("קליטת האירועים")
+
+    expect(message).to_be_hidden()
 
 
 @pytest.mark.parametrize("width", [320, 375, 768, 1360, 1920])

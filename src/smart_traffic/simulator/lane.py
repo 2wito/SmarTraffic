@@ -73,6 +73,10 @@ class Lane:
         """Announce a vehicle that left another junction and arrives later."""
         heappush(self._on_the_way, arrival)
 
+    def possible_change(self, change: int) -> int:
+        """Return how many vehicles could be added, or removed if it is negative."""
+        return max(-self.waiting, min(change, self._movement.queue_capacity - self.waiting))
+
     def add_waiting(self, count: int, moment: timedelta) -> int:
         """Put vehicles at the end of the queue and return how many found room."""
         added = min(count, self._movement.queue_capacity - self.waiting)

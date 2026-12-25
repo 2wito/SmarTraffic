@@ -48,10 +48,10 @@ py -m venv .venv
 The commands call the environment's Python directly, so there is no need to
 activate it or to change the PowerShell execution policy.
 
-## Docker and PostgreSQL
+## Docker, PostgreSQL and a queue
 
-`docker compose up --build` starts the dashboard at <http://localhost:8000> with its data
-in PostgreSQL. Every start begins a new city and deletes the data of the last one.
+`docker compose up --build` starts the city as separate services, with the dashboard at
+<http://localhost:8000>. `docker compose down --volumes` deletes everything.
 
 ## Dashboard
 

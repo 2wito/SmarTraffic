@@ -1,8 +1,9 @@
 """The example city: three four-way junctions along one main road."""
 
+from argparse import Namespace
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Final
+from typing import Final, Self
 
 from smart_traffic.domain.identifiers import JunctionId, MovementId, PhaseId
 from smart_traffic.domain.junction import Junction
@@ -49,9 +50,21 @@ class ScenarioOptions:
     emergencies: bool = False
     missed_events: float = 0
 
+    @classmethod
+    def of(cls, options: Namespace) -> Self:
+        """Read them from the command line."""
+        return cls(
+            seed=options.seed,
+            accident=options.accident,
+            emergencies=options.emergency,
+            missed_events=options.missed_events / 100,
+        )
 
-def simulate_example_city(started_at: datetime, options: ScenarioOptions) -> TrafficSimulation:
-    """Return a simulation of the example city."""
+
+def simulate_example_city(
+    started_at: datetime, options: ScenarioOptions, run_id: str = "sim"
+) -> TrafficSimulation:
+    """Return a simulation of the example city. Events of different runs need other ids."""
     return TrafficSimulation(
         example_city(),
         started_at,
@@ -60,6 +73,7 @@ def simulate_example_city(started_at: datetime, options: ScenarioOptions) -> Tra
         accidents=[EXAMPLE_ACCIDENT] if options.accident else [],
         emergencies=EXAMPLE_EMERGENCIES if options.emergencies else [],
         missed_events=options.missed_events,
+        run_id=run_id,
     )
 
 

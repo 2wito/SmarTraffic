@@ -142,6 +142,37 @@ MIGRATIONS: Final[tuple[tuple[LiteralString, ...], ...]] = (
         )
         """,
     ),
+    # What the separate services share.
+    (
+        """
+        CREATE TABLE city (
+            city_id      INTEGER PRIMARY KEY CHECK (city_id = 1),
+            real_us      BIGINT NOT NULL,
+            simulated_us BIGINT NOT NULL,
+            reached_us   BIGINT NOT NULL,
+            received_us  BIGINT NOT NULL,
+            speed        DOUBLE PRECISION NOT NULL,
+            smart_lights BOOLEAN NOT NULL,
+            green_wave   BOOLEAN NOT NULL
+        )
+        """,
+        """
+        CREATE TABLE queue_changes (
+            change_id   BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+            junction_id TEXT NOT NULL,
+            movement_id TEXT NOT NULL,
+            change      INTEGER NOT NULL,
+            changed     INTEGER,
+            FOREIGN KEY (junction_id, movement_id) REFERENCES movements
+        )
+        """,
+        """
+        CREATE TABLE heartbeats (
+            part    TEXT PRIMARY KEY,
+            seen_at TIMESTAMPTZ NOT NULL
+        )
+        """,
+    ),
 )
 
 

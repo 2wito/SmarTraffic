@@ -1,27 +1,92 @@
-# The whole system on one computer: docker compose up --build
+# The whole city on one computer: docker compose up --build
+x-service: &service
+  build: .
+  image: smart-traffic
+  environment: &environment
+    SMART_TRAFFIC_DATABASE_URL: postgresql://traffic:local-only@database/traffic
+  depends_on: &ready
+    prepare:
+      condition: service_completed_successfully
+  restart: unless-stopped
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+x-queue: &queue
+  SMART_TRAFFIC_QUEUE_URL: http://queue:9324/000000000000/events.fifo
+  SMART_TRAFFIC_REJECTED_QUEUE_URL: http://queue:9324/000000000000/rejected.fifo
+  AWS_ENDPOINT_URL_SQS: http://queue:9324
+  AWS_DEFAULT_REGION: eu-central-1
+  # The local queue accepts any identity.
+  AWS_ACCESS_KEY_ID: local
+  AWS_SECRET_ACCESS_KEY: local
+
 services:
-  dashboard:
-    build: .
-    environment:
-      SMART_TRAFFIC_DATABASE_URL: postgresql://traffic:local-only@database/traffic
-    ports:
-      # There is no login, so only this computer may connect.
-      - "127.0.0.1:8000:8000"
+  prepare:
+    <<: *service
+    command: ["prepare"]
+    restart: "no"
+    healthcheck:
+      disable: true
     depends_on:
       database:
         condition: service_healthy
-    read_only: true
-    tmpfs: [/tmp]
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    stop_signal: SIGINT
+
+  connector:
+    <<: *service
+    command: ["connector", "--accident", "--emergency"]
+    environment:
+      <<: [*environment, *queue]
+    healthcheck: &health
+      test: ["CMD", "python", "-m", "smart_traffic", "check-alive", "connector"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+
+  ingest:
+    <<: *service
+    command: ["ingest"]
+    environment:
+      <<: [*environment, *queue]
+    healthcheck:
+      <<: *health
+      test: ["CMD", "python", "-m", "smart_traffic", "check-alive", "ingest"]
+
+  controller:
+    <<: *service
+    command: ["controller"]
+    healthcheck:
+      <<: *health
+      test: ["CMD", "python", "-m", "smart_traffic", "check-alive", "controller"]
+
+  dashboard:
+    <<: *service
+    command: ["dashboard"]
+    ports:
+      # There is no login, so only this computer may connect.
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      <<: *health
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request as r; r.urlopen('http://127.0.0.1:8000/api/alive', timeout=4)
+
+  # Behaves like Amazon SQS.
+  queue:
+    image: softwaremill/elasticmq-native:1.6.16
+    volumes:
+      - ./deploy/elasticmq.conf:/opt/elasticmq.conf:ro
+    restart: unless-stopped
 
   database:
     image: postgres:17-alpine
     environment:
       POSTGRES_USER: traffic
       POSTGRES_DB: traffic
-      # Reachable only from the dashboard container: no port is published.
+      # Reachable only from the other containers: no port is published.
       POSTGRES_PASSWORD: local-only
     volumes:
       - database:/var/lib/postgresql/data
@@ -30,6 +95,7 @@ services:
       interval: 2s
       timeout: 3s
       retries: 30
+    restart: unless-stopped
 
 volumes:
   database:

@@ -19,7 +19,7 @@ from smart_traffic.api.schemas import (
     SettingsView,
     StatusResponse,
 )
-from smart_traffic.api.system import TrafficSystem
+from smart_traffic.api.system import SystemUnavailableError, TrafficSystem
 from smart_traffic.domain.identifiers import JunctionId, MovementId
 
 STATIC_FILES: Final = Path(__file__).parent / "static"
@@ -56,6 +56,18 @@ def create_app(system: TrafficSystem) -> FastAPI:
         problems = [{"field": item["loc"][-1], "problem": item["msg"]} for item in error.errors()]
         return JSONResponse({"detail": problems}, status.HTTP_422_UNPROCESSABLE_CONTENT)
 
+    @app.exception_handler(SystemUnavailableError)
+    async def explain_unavailable(_: Request, __: SystemUnavailableError) -> Response:
+        return JSONResponse(
+            {"detail": "the system is not available right now"},
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+
+    @app.get("/api/alive")
+    def get_alive() -> HealthResponse:
+        # Tells whether to restart this server, so it says nothing about the others.
+        return HealthResponse(healthy=True)
+
     @app.get("/api/status")
     def get_status() -> StatusResponse:
         return StatusResponse.of(
@@ -63,11 +75,12 @@ def create_app(system: TrafficSystem) -> FastAPI:
             real_now=system.real_now(),
             now=system.simulated_now(),
             settings=system.get_settings(),
+            stopped_parts=system.list_stopped_parts(),
         )
 
     @app.get("/api/health")
     def get_health(response: Response) -> HealthResponse:
-        healthy = system.is_running()
+        healthy = not system.list_stopped_parts()
         if not healthy:
             response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
         return HealthResponse(healthy=healthy)

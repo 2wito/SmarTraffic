@@ -10,13 +10,13 @@ from types import TracebackType
 from typing import Final, Self
 
 from smart_traffic.api.system import LiveSettings
+from smart_traffic.application.city import CityPart
 from smart_traffic.application.control import ControlPolicy
 from smart_traffic.application.overview import JunctionStatus
 from smart_traffic.application.ports import Clock
 from smart_traffic.bootstrap import build_application, build_control, build_overview
 from smart_traffic.domain.identifiers import JunctionId, MovementId
 from smart_traffic.infrastructure.sql.database import Database
-from smart_traffic.infrastructure.sql.maintenance import delete_everything
 from smart_traffic.simulator.clock import SimulatedClock
 from smart_traffic.simulator.runner import SimulationRunner
 from smart_traffic.simulator.scenario import (
@@ -30,10 +30,6 @@ from smart_traffic.simulator.simulation import STEP
 logger = logging.getLogger(__name__)
 
 LONGEST_PAUSE_SECONDS: Final = 0.1
-
-
-class DatabaseInUseError(Exception):
-    """Another process already runs a city on this database."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,7 +47,7 @@ class _Pace:
 class LiveCity(AbstractContextManager["LiveCity"]):
     """Simulates the example city for as long as the block runs.
 
-    Every run is a new city, so it deletes what an earlier run left in the database.
+    The database must be new, because every run is a new city.
 
     One background thread writes to the database. Readers open their own connections.
     Everything else that threads share is protected by one lock, which the background
@@ -67,7 +63,6 @@ class LiveCity(AbstractContextManager["LiveCity"]):
         scenario: ScenarioOptions,
     ) -> None:
         self._open_database = open_database
-        self._owner: Database | None = None
         self._real_clock = real_clock
         self._lock = threading.Lock()
         self._settings = settings
@@ -80,13 +75,13 @@ class LiveCity(AbstractContextManager["LiveCity"]):
         self._thread = threading.Thread(target=self._run, name="live-city", daemon=True)
 
     def __enter__(self) -> Self:
-        owner = self._open_database()
-        try:
-            self._start_new_city(owner)
-        except BaseException:
-            owner.close()
-            raise
-        self._owner = owner
+        with closing(self._open_database()) as database:
+            database.migrate()
+            application = build_application(database, self._clock)
+            for simulated in example_city():
+                application.junctions.add(simulated.junction)
+            for road in example_roads():
+                application.roads.add(road)
         self._thread.start()
         return self
 
@@ -98,8 +93,6 @@ class LiveCity(AbstractContextManager["LiveCity"]):
     ) -> None:
         self._stop.set()
         self._thread.join()
-        if self._owner is not None:
-            self._owner.close()
 
     def real_now(self) -> datetime:
         """Return the real time."""
@@ -112,6 +105,10 @@ class LiveCity(AbstractContextManager["LiveCity"]):
     def is_running(self) -> bool:
         """Return whether the city still moves."""
         return self._thread.is_alive()
+
+    def list_stopped_parts(self) -> list[CityPart]:
+        """Return the parts that do not work. Here they all live and stop together."""
+        return [] if self.is_running() else list(CityPart)
 
     def read_overview(self) -> list[JunctionStatus]:
         """Return the state of all junctions at one consistent moment."""
@@ -136,16 +133,6 @@ class LiveCity(AbstractContextManager["LiveCity"]):
             changed = self._simulation.change_queue(junction_id, movement_id, change)
             self._queue_changed = self._queue_changed or changed != 0
             return changed
-
-    def _start_new_city(self, database: Database) -> None:
-        if not database.claim():
-            raise DatabaseInUseError
-        application = build_application(database, self._clock)
-        delete_everything(database)
-        for simulated in example_city():
-            application.junctions.add(simulated.junction)
-        for road in example_roads():
-            application.roads.add(road)
 
     def _run(self) -> None:
         try:

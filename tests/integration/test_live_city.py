@@ -5,7 +5,7 @@ from contextlib import closing
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from tests.databases import OpenDatabase, count_rows
+from tests.databases import OpenDatabase
 from tests.fakes import FakeClock
 
 from smart_traffic.api.system import LiveSettings
@@ -193,20 +193,3 @@ def test_many_people_can_change_things_at_once(city: LiveCity, real_clock: FakeC
         assert city.is_running()
 
     assert set(changes) <= {-1, 0, 1}
-
-
-def test_new_run_starts_a_new_city_in_the_same_database(
-    city: LiveCity, open_database: OpenDatabase, real_clock: FakeClock
-) -> None:
-    with city:
-        real_clock.current += timedelta(seconds=6)
-        wait_for(lambda: city.simulated_now() == START + timedelta(seconds=60))
-
-    settings, scenario = LiveSettings(speed=10), ScenarioOptions()
-    with LiveCity(open_database, real_clock, settings=settings, scenario=scenario) as second:
-        overview = second.read_overview()
-
-    assert [status.junction.junction_id for status in overview] == ["center", "station", "park"]
-    assert all(status.congestion is None for status in overview)
-    with closing(open_database()) as database:
-        assert count_rows(database, "sensor_events") == 0

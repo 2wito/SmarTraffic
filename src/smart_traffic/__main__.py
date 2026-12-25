@@ -3,7 +3,6 @@
 import argparse
 import logging
 import math
-import os
 import sys
 import time
 from collections.abc import Sequence
@@ -32,8 +31,8 @@ from smart_traffic.infrastructure.clock import (
 )
 from smart_traffic.infrastructure.ntp import NtpTimeSource
 from smart_traffic.infrastructure.sqlite.database import SqliteDatabase
-from smart_traffic.infrastructure.storage import open_database
-from smart_traffic.live import DatabaseInUseError, LiveCity
+from smart_traffic.live import LiveCity
+from smart_traffic.roles import commands as role_commands
 from smart_traffic.simulator.scenario import ScenarioOptions
 from smart_traffic.simulator.simulation import STEP
 
@@ -42,8 +41,6 @@ LONGEST_SIMULATION_MINUTES = 24 * 60
 MOST_RUNS = 100
 HIGHEST_PORT = 65_535
 LOCAL_HOST = "127.0.0.1"
-# Not an option, because everybody on the computer can see the options of a process.
-DATABASE_VARIABLE = "SMART_TRAFFIC_DATABASE_URL"
 
 
 def main(arguments: Sequence[str] | None = None, source: TimeSource | None = None) -> int:
@@ -53,6 +50,8 @@ def main(arguments: Sequence[str] | None = None, source: TimeSource | None = Non
     # The report already shows alerts, so only real failures are logged.
     logging.basicConfig(level=logging.ERROR)
     try:
+        if options.command in role_commands.NAMES:
+            return role_commands.execute(options, source)
         if options.command == "check-clock":
             return _check_clock(source)
         if options.command == "serve":
@@ -71,11 +70,6 @@ def _parse(arguments: Sequence[str] | None) -> argparse.Namespace:
     commands.add_parser("check-clock", help="compare this computer with internet time")
     serve = commands.add_parser("serve", help="show the example junctions in the browser")
     serve.add_argument("--port", type=_port, default=8000, help="port on this computer")
-    serve.add_argument(
-        "--host",
-        default=LOCAL_HOST,
-        help="address to listen on; there is no login, so change it only inside a container",
-    )
     serve.add_argument("--speed", type=_live_speed, default=10, help="1 is real time")
     simulate = commands.add_parser("simulate", help="run three example junctions")
     simulate.add_argument("--minutes", type=_minutes, default=20, help="simulated minutes")
@@ -84,7 +78,8 @@ def _parse(arguments: Sequence[str] | None) -> argparse.Namespace:
     compare = commands.add_parser("compare", help="measure how much the adaptive lights help")
     compare.add_argument("--minutes", type=_minutes, default=60, help="simulated minutes")
     compare.add_argument("--runs", type=_runs, default=5, help="repeat with other vehicles")
-    for command in (serve, simulate, compare):
+    connector = role_commands.add_to(commands)
+    for command in (serve, simulate, compare, connector):
         command.add_argument("--seed", type=int, default=1, help="same seed, same vehicles")
         command.add_argument("--accident", action="store_true", help="block a road for 9 minutes")
         command.add_argument(
@@ -105,15 +100,6 @@ def _parse(arguments: Sequence[str] | None) -> argparse.Namespace:
             "--no-green-wave", action="store_true", help="every junction decides alone"
         )
     return parser.parse_args(arguments)
-
-
-def _scenario(options: argparse.Namespace) -> ScenarioOptions:
-    return ScenarioOptions(
-        seed=options.seed,
-        accident=options.accident,
-        emergencies=options.emergency,
-        missed_events=options.missed_events / 100,
-    )
 
 
 def _control_policy(options: argparse.Namespace) -> ControlPolicy:
@@ -168,33 +154,27 @@ def _serve(options: argparse.Namespace, source: TimeSource) -> int:
     print("Checking the time...", flush=True)
     real_clock = ReliableClock(source)
     with TemporaryDirectory() as directory:
-        location = os.environ.get(DATABASE_VARIABLE) or Path(directory) / "live.db"
-        try:
-            _serve_city(options, real_clock, location)
-        except DatabaseInUseError:
-            print("Another city already runs on this database.", file=sys.stderr)
-            return 1
+        _serve_city(options, real_clock, Path(directory) / "live.db")
     return 0
 
 
-def _serve_city(
-    options: argparse.Namespace, real_clock: ReliableClock, location: str | Path
-) -> None:
+def _serve_city(options: argparse.Namespace, real_clock: ReliableClock, database: Path) -> None:
     with (
         PeriodicSynchronizer(real_clock),
         LiveCity(
-            partial(open_database, location),
+            partial(SqliteDatabase, database),
             real_clock,
             settings=LiveSettings(
                 speed=options.speed,
                 smart_lights=not options.fixed_lights,
                 green_wave=not options.no_green_wave,
             ),
-            scenario=_scenario(options),
+            scenario=ScenarioOptions.of(options),
         ) as city,
     ):
         print(f"Open http://{LOCAL_HOST}:{options.port} (Ctrl+C stops)", flush=True)
-        uvicorn.run(create_app(city), host=options.host, port=options.port, log_level="error")
+        # Only this computer can connect: there is no login.
+        uvicorn.run(create_app(city), host=LOCAL_HOST, port=options.port, log_level="error")
 
 
 def _compare(options: argparse.Namespace) -> int:
@@ -203,7 +183,7 @@ def _compare(options: argparse.Namespace) -> int:
         flush=True,
     )
     duration = timedelta(minutes=options.minutes)
-    print(_format_comparison(compare_controls(_scenario(options), duration, options.runs)))
+    print(_format_comparison(compare_controls(ScenarioOptions.of(options), duration, options.runs)))
     return 0
 
 
@@ -268,7 +248,9 @@ def _run_simulation(options: argparse.Namespace, source: TimeSource, database: P
     started_at = ReliableClock(source).now() - duration
 
     with closing(SqliteDatabase(database)) as connection:
-        city = build_city(connection, started_at, _scenario(options), _control_policy(options))
+        city = build_city(
+            connection, started_at, ScenarioOptions.of(options), _control_policy(options)
+        )
 
         def report(results: list[JunctionCongestion]) -> None:
             elapsed = city.clock.now() - started_at

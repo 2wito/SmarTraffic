@@ -36,6 +36,7 @@ def build_city(
     """Store the junctions of the example city in a new database and connect them."""
     clock = SimulatedClock(started_at)
     simulation = simulate_example_city(started_at, scenario)
+    database.migrate()
     application = build_application(database, clock)
     for simulated in example_city():
         application.junctions.add(simulated.junction)
