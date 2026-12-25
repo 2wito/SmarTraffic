@@ -32,8 +32,10 @@ from smart_traffic.infrastructure.clock import (
 from smart_traffic.infrastructure.ntp import NtpTimeSource
 from smart_traffic.infrastructure.sqlite.database import SqliteDatabase
 from smart_traffic.live import LiveCity
+from smart_traffic.recording import commands as recording_commands
+from smart_traffic.recording.recording import InvalidRecordingError
 from smart_traffic.roles import commands as role_commands
-from smart_traffic.simulator.scenario import ScenarioOptions
+from smart_traffic.simulator.scenario import Scenario, ScenarioOptions
 from smart_traffic.simulator.simulation import STEP
 
 REPORT_INTERVAL = timedelta(minutes=1)
@@ -52,13 +54,15 @@ def main(arguments: Sequence[str] | None = None, source: TimeSource | None = Non
     try:
         if options.command in role_commands.NAMES:
             return role_commands.execute(options, source)
-        if options.command == "check-clock":
-            return _check_clock(source)
-        if options.command == "serve":
-            return _serve(options, source)
-        if options.command == "compare":
-            return _compare(options)
-        return _simulate(options, source)
+        if options.command in recording_commands.NAMES:
+            return recording_commands.execute(options)
+        own_commands = {
+            "check-clock": lambda: _check_clock(source),
+            "serve": lambda: _serve(options, source),
+            "compare": lambda: _compare(options),
+            "simulate": lambda: _simulate(options, source),
+        }
+        return own_commands[options.command]()
     except KeyboardInterrupt:
         print("\nStopped.")
         return 130
@@ -79,6 +83,9 @@ def _parse(arguments: Sequence[str] | None) -> argparse.Namespace:
     compare.add_argument("--minutes", type=_minutes, default=60, help="simulated minutes")
     compare.add_argument("--runs", type=_runs, default=5, help="repeat with other vehicles")
     connector = role_commands.add_to(commands)
+    recording_commands.add_to(commands)
+    recording_commands.add_option(serve)
+    recording_commands.add_option(connector)
     for command in (serve, simulate, compare, connector):
         command.add_argument("--seed", type=int, default=1, help="same seed, same vehicles")
         command.add_argument("--accident", action="store_true", help="block a road for 9 minutes")
@@ -151,14 +158,21 @@ def _port(text: str) -> int:
 
 
 def _serve(options: argparse.Namespace, source: TimeSource) -> int:
+    try:
+        scenario = recording_commands.read_scenario(options)
+    except InvalidRecordingError as error:
+        print(error, file=sys.stderr)
+        return 2
     print("Checking the time...", flush=True)
     real_clock = ReliableClock(source)
     with TemporaryDirectory() as directory:
-        _serve_city(options, real_clock, Path(directory) / "live.db")
+        _serve_city(options, real_clock, Path(directory) / "live.db", scenario)
     return 0
 
 
-def _serve_city(options: argparse.Namespace, real_clock: ReliableClock, database: Path) -> None:
+def _serve_city(
+    options: argparse.Namespace, real_clock: ReliableClock, database: Path, scenario: Scenario
+) -> None:
     with (
         PeriodicSynchronizer(real_clock),
         LiveCity(
@@ -169,7 +183,7 @@ def _serve_city(options: argparse.Namespace, real_clock: ReliableClock, database
                 smart_lights=not options.fixed_lights,
                 green_wave=not options.no_green_wave,
             ),
-            scenario=ScenarioOptions.of(options),
+            scenario=scenario,
         ) as city,
     ):
         print(f"Open http://{LOCAL_HOST}:{options.port} (Ctrl+C stops)", flush=True)

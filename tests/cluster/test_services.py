@@ -2,7 +2,8 @@
 
 import signal
 import time
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import httpx2
 import pytest
@@ -10,6 +11,8 @@ from tests.cluster.conftest import Cluster, wait_until
 
 from smart_traffic.application.city import CityPart
 from smart_traffic.infrastructure.postgres.city_repository import CityRepository
+from smart_traffic.recording.recording import Recording
+from smart_traffic.recording.zurich import EAST, NORTH
 
 pytestmark = pytest.mark.usefixtures("cluster")
 
@@ -180,3 +183,31 @@ def test_dashboard_controls_the_other_services(cluster: Cluster) -> None:
     assert settings["speed"] == 5
     assert cluster.run("check-alive", "ingest").wait() == 0
     assert cluster.stop("dashboard") in {0, -signal.SIGTERM}
+
+
+def test_recorded_traffic_needs_the_recorded_junction(cluster: Cluster, tmp_path: Path) -> None:
+    hours = 24 * 16 * 3600
+    recording = Recording(
+        started_at=datetime(2019, 1, 7, tzinfo=UTC),
+        seconds=hours,
+        arrivals={NORTH: tuple(range(0, hours, 9)), EAST: tuple(range(0, hours, 7))},
+        greens={NORTH: (), EAST: ()},
+        disturbed=(),
+    )
+    recording.save(tmp_path / "recording.gz")
+    options = ("--recording", str(tmp_path / "recording.gz"))
+
+    assert cluster.run("connector", *options).wait() == 2
+    assert "but the traffic is of ['zurich']" in cluster.log("connector")
+
+    for table in ("road_links", "phase_movements", "phases", "movements", "junctions", "city"):
+        cluster.database.execute(f"DELETE FROM {table}")
+    assert cluster.run("prepare", "--city", "zurich").wait() == 0
+    cluster.start("ingest", "controller")
+    connector = cluster.run("connector", *options)
+    try:
+        assert_moving(cluster)
+    finally:
+        connector.terminate()
+        connector.wait()
+    assert cluster.missing_events() == {}

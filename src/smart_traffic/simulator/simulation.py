@@ -12,7 +12,7 @@ from smart_traffic.domain.junction import Junction
 from smart_traffic.domain.road_link import RoadLink
 from smart_traffic.domain.sensor_event import SensorEvent, SensorEventType
 from smart_traffic.domain.validation import require_between, require_duration
-from smart_traffic.simulator.demand import Demand
+from smart_traffic.simulator.demand import Arrivals
 from smart_traffic.simulator.lane import Lane
 
 STEP: Final = timedelta(seconds=1)
@@ -25,7 +25,7 @@ class SimulatedJunction:
     """A junction with the traffic that wants to pass through it."""
 
     junction: Junction
-    demand: Mapping[MovementId, Demand]
+    demand: Mapping[MovementId, Arrivals]
 
     def __post_init__(self) -> None:
         if self.demand.keys() != {movement.movement_id for movement in self.junction.movements}:

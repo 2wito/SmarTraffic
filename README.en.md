@@ -38,6 +38,13 @@ timing was poor. With
 5% of the sensor events lost (`compare --missed-events 5`), the average wait is 25.7 s,
 with about one false alert per junction in three hours.
 
+### On a real junction
+
+With the arrivals recorded at a junction in Zurich (61,683 detections on 43 weekdays), the
+average wait is 20.0 s with the lights that really worked there, 17.6 s with a good fixed
+plan and 16.9 s with ours: 16% and 4% less. The arrivals are real; how the vehicles leave
+is simulated. See `docs/ARCHITECTURE.md`.
+
 ## Setup (Windows, Python 3.12 or later)
 
 ```powershell

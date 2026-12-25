@@ -4,10 +4,19 @@ import math
 from dataclasses import dataclass
 from datetime import timedelta
 from random import Random
+from typing import Protocol
 
 from smart_traffic.domain.validation import require_at_least, require_duration
 
 ONE_MINUTE = timedelta(minutes=1)
+
+
+class Arrivals(Protocol):
+    """Tells when vehicles arrive."""
+
+    def next_arrival(self, after: timedelta, random: Random) -> timedelta:
+        """Return the time of the next vehicle, or ``timedelta.max`` if there is none."""
+        ...
 
 
 @dataclass(frozen=True, slots=True)

@@ -19,12 +19,7 @@ from smart_traffic.domain.identifiers import JunctionId, MovementId
 from smart_traffic.infrastructure.sql.database import Database
 from smart_traffic.simulator.clock import SimulatedClock
 from smart_traffic.simulator.runner import SimulationRunner
-from smart_traffic.simulator.scenario import (
-    ScenarioOptions,
-    example_city,
-    example_roads,
-    simulate_example_city,
-)
+from smart_traffic.simulator.scenario import Scenario
 from smart_traffic.simulator.simulation import STEP
 
 logger = logging.getLogger(__name__)
@@ -60,16 +55,17 @@ class LiveCity(AbstractContextManager["LiveCity"]):
         real_clock: Clock,
         *,
         settings: LiveSettings,
-        scenario: ScenarioOptions,
+        scenario: Scenario,
     ) -> None:
         self._open_database = open_database
         self._real_clock = real_clock
         self._lock = threading.Lock()
         self._settings = settings
+        self._scenario = scenario
         started_at = real_clock.now()
         self._pace = _Pace(started_at, started_at, settings.speed)
         self._clock = SimulatedClock(started_at)
-        self._simulation = simulate_example_city(started_at, scenario)
+        self._simulation = scenario.simulate(started_at)
         self._queue_changed = False
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, name="live-city", daemon=True)
@@ -78,9 +74,9 @@ class LiveCity(AbstractContextManager["LiveCity"]):
         with closing(self._open_database()) as database:
             database.migrate()
             application = build_application(database, self._clock)
-            for simulated in example_city():
-                application.junctions.add(simulated.junction)
-            for road in example_roads():
+            for junction in self._scenario.junctions():
+                application.junctions.add(junction)
+            for road in self._scenario.roads():
                 application.roads.add(road)
         self._thread.start()
         return self

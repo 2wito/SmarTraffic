@@ -63,6 +63,49 @@
 
 <div dir="rtl">
 
+## בדיקה על צומת אמיתי
+
+המספרים למעלה הם מעיר מדומה. כדי לבדוק מחוץ לסימולטור, הרצנו את הרמזור על הגעות שהוקלטו בצומת בציריך בינואר ובפברואר 2019, ולידו את הרמזור שפעל שם באמת.
+
+| רמזור | המתנה ממוצעת | לעומת הרמזור האמיתי |
+|---|---|---|
+| האמיתי, כפי שהוקלט | 20.0 שניות | |
+| קבוע, חלוקה שווה | 19.0 שניות | ‎-5% |
+| קבוע, הזמנים הנפוצים שם | 17.6 שניות | ‎-12% |
+| **שלנו** | **16.9 שניות** | **‎-16%** |
+
+61,683 זיהויי רכב, 43 ימי חול, 06:00 עד 20:00.
+
+**איך לקרוא את זה:** מול תוכנית קבועה טובה השיפור הוא 4% בלבד. הצומת הזה לא עמוס, יש בו רק שני שלבים, ורוב המחזור הולך על מעברים ועל הולכי רגל, אז נשאר מעט מה לחלק. הרמזור האמיתי גם נותן עדיפות לחשמליות ולאופניים, ואצלנו זה לא נכלל.
+
+- **אמיתי:** מתי הגיע כל רכב, ומתי הרמזור התחלף.
+- **מדומה:** איך הרכבים היו יוצאים עם רמזור אחר.
+- **הוגן:** אותם רכבים ואותו זמן מעבר לכולם. זמן של חשמלית, ו-90 שניות אחריה, לא נספר.
+- **חסר:** רק בצפון ובמזרח יש גלאי שסופר רכבים. הגלאים לא מבדילים בין רכב לאופניים, ודגימה פעם בשנייה מאחדת לפעמים שני רכבים צמודים.
+
+להרצה, הורד את [הנתונים](https://doi.org/10.3929/ethz-b-000556642) לתיקיית `data`:
+
+</div>
+
+```powershell
+.venv\Scripts\python -m pip install -e ".[dev]"
+.venv\Scripts\python -m smart_traffic convert-recording data\Traffic_Signal_Control_Dataset.zip data\zurich.json.gz
+.venv\Scripts\python -m smart_traffic compare-recording data\zurich.json.gz
+.venv\Scripts\python -m smart_traffic serve --recording data\zurich.json.gz
+```
+
+<div dir="rtl">
+
+הדשבורד מראה את התנועה שהוקלטה באותו יום בשבוע ובאותה שעה. עם Docker:
+
+</div>
+
+```powershell
+docker compose -f compose.yaml -f compose.zurich.yaml up --build
+```
+
+<div dir="rtl">
+
 ## איך זה היה עובד בעולם האמיתי
 
 המספרים למעלה הם של הסימולטור, לא של כביש. כך נראות מערכות דומות שנמדדו בשטח:
@@ -222,6 +265,7 @@ src/smart_traffic/
 ├── infrastructure/    clock, internet time, sql/ (shared), sqlite/, postgres/, messaging/
 ├── api/               web API, static/ holds the dashboard
 ├── simulator/         vehicles, demand, scenario, runner
+├── recording/         the real junction in Zurich, and the comparison with its lights
 ├── roles/             the separate services: connector, ingest, controller, dashboard
 ├── bootstrap.py       connects the layers
 ├── city.py            the example city, ready to run
@@ -253,7 +297,7 @@ tests/
 
 <div dir="rtl">
 
-- **733 בדיקות**, כיסוי קוד של 99%.
+- **754 בדיקות**, כיסוי קוד של 99%.
 - **בטיחות:** מעקב אחרי כל רמזור, שנייה אחר שנייה, במשך 20 דקות עם תאונה ורכבי חירום. אף פעם אין ירוק מתנגש.
 - **דיוק:** התור שהמערכת מחשבת זהה לתור האמיתי בסימולטור, כל עוד החיישנים לא מפספסים. כשהם מפספסים, הוא מתקן את עצמו באור הירוק הבא.
 - **ממשק:** תרחישי שימוש בדפדפן אמיתי: כיבוי והדלקה, שינוי מהירות, הוספת רכבים, תאונה, ניתוק מהשרת, מקלדת ומסכים מ־320 עד 1920 פיקסלים. הבדיקות משתמשות ב־Chrome או ב־Edge שמותקן במחשב.

@@ -1,9 +1,10 @@
 """The example city: three four-way junctions along one main road."""
 
 from argparse import Namespace
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Final, Self
+from typing import Final, Protocol, Self
 
 from smart_traffic.domain.identifiers import JunctionId, MovementId, PhaseId
 from smart_traffic.domain.junction import Junction
@@ -43,7 +44,7 @@ EXAMPLE_EMERGENCIES: Final = tuple(
 
 @dataclass(frozen=True, slots=True)
 class ScenarioOptions:
-    """What happens in the example city."""
+    """The example city, and what happens in it."""
 
     seed: int = 1
     accident: bool = False
@@ -60,21 +61,42 @@ class ScenarioOptions:
             missed_events=options.missed_events / 100,
         )
 
+    def junctions(self) -> list[Junction]:
+        """Return the three junctions."""
+        return [simulated.junction for simulated in example_city()]
 
-def simulate_example_city(
-    started_at: datetime, options: ScenarioOptions, run_id: str = "sim"
-) -> TrafficSimulation:
-    """Return a simulation of the example city. Events of different runs need other ids."""
-    return TrafficSimulation(
-        example_city(),
-        started_at,
-        options.seed,
-        links=example_roads(),
-        accidents=[EXAMPLE_ACCIDENT] if options.accident else [],
-        emergencies=EXAMPLE_EMERGENCIES if options.emergencies else [],
-        missed_events=options.missed_events,
-        run_id=run_id,
-    )
+    def roads(self) -> list[RoadLink]:
+        """Return the main road."""
+        return example_roads()
+
+    def simulate(self, started_at: datetime, run_id: str = "sim") -> TrafficSimulation:
+        """Return its traffic."""
+        return TrafficSimulation(
+            example_city(),
+            started_at,
+            self.seed,
+            links=example_roads(),
+            accidents=[EXAMPLE_ACCIDENT] if self.accident else [],
+            emergencies=EXAMPLE_EMERGENCIES if self.emergencies else [],
+            missed_events=self.missed_events,
+            run_id=run_id,
+        )
+
+
+class Scenario(Protocol):
+    """A city that can be simulated."""
+
+    def junctions(self) -> Sequence[Junction]:
+        """Return the junctions of the city."""
+        ...
+
+    def roads(self) -> Sequence[RoadLink]:
+        """Return the roads between them."""
+        ...
+
+    def simulate(self, started_at: datetime, run_id: str = "sim") -> TrafficSimulation:
+        """Return its traffic. Events of different runs need other ids."""
+        ...
 
 
 def example_city() -> list[SimulatedJunction]:

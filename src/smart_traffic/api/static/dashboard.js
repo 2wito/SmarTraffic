@@ -15,6 +15,8 @@ const page = {
   connection: document.querySelector("#connection"),
   alerts: document.querySelector("#alerts"),
   junctions: document.querySelector("#junctions"),
+  mainRoad: document.querySelector("#main-road"),
+  unmeasured: document.querySelector("#unmeasured"),
   template: document.querySelector("#junction-template"),
 };
 const cards = new Map();
@@ -159,6 +161,8 @@ async function refresh() {
     const status = await getStatus();
     showTimes(status);
     showSettings(status.settings);
+    page.mainRoad.hidden = status.junctions.length < 2;
+    page.unmeasured.hidden = !page.mainRoad.hidden;
     status.junctions.forEach(showJunction);
     showAlerts(status);
     showConnection(partsProblem(status));
