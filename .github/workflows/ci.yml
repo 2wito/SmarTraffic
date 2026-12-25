@@ -76,21 +76,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Start everything and wait until it is healthy
         run: docker compose up --build --detach --wait --wait-timeout 120
-      - name: The city moves and its data is in PostgreSQL
-        run: |
-          sleep 15
-          curl --fail --silent http://127.0.0.1:8000/api/status | python3 -c '
-          import json, sys
-          junctions = json.load(sys.stdin)["junctions"]
-          assert len(junctions) == 3, junctions'
-          count() {
-            docker compose exec -T database psql -U traffic -tAc "SELECT count(*) FROM $1"
-          }
-          test "$(count sensor_events)" -gt 0
-          test "$(count green_periods)" -gt 0
-      - name: It starts again on the same database
-        run: |
-          docker compose restart dashboard
-          docker compose up --detach --wait --wait-timeout 60
+      - name: Services crash and nothing is lost
+        run: ./deploy/check.sh
       - if: failure()
-        run: docker compose logs
+        run: docker compose ps --all && docker compose logs --tail 80

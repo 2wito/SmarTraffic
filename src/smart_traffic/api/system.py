@@ -1,11 +1,17 @@
 """What the web application expects from the system behind it."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
 
+from smart_traffic.application.city import CityPart
 from smart_traffic.application.overview import JunctionStatus
 from smart_traffic.domain.identifiers import JunctionId, MovementId
+
+
+class SystemUnavailableError(Exception):
+    """The system cannot answer right now. Trying again later may help."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -25,7 +31,10 @@ class LiveSettings:
 
 
 class TrafficSystem(Protocol):
-    """The running system. Every method may be called from several threads."""
+    """The running system. Every method may be called from several threads.
+
+    Every method may raise ``SystemUnavailableError``.
+    """
 
     def real_now(self) -> datetime:
         """Return the real time."""
@@ -35,8 +44,8 @@ class TrafficSystem(Protocol):
         """Return the time in the simulation."""
         ...
 
-    def is_running(self) -> bool:
-        """Return whether new measurements are being produced."""
+    def list_stopped_parts(self) -> Sequence[CityPart]:
+        """Return the parts that do not work. Without them the data gets old."""
         ...
 
     def read_overview(self) -> list[JunctionStatus]:

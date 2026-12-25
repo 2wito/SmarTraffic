@@ -61,13 +61,6 @@ class Database(Protocol):
         """Bring the database to the latest schema. Safe to run on every start."""
         ...
 
-    def claim(self) -> bool:
-        """Become the only controller of the city until this connection closes.
-
-        Return ``False`` if another process already is.
-        """
-        ...
-
     def close(self) -> None:
         """Close the connection."""
         ...

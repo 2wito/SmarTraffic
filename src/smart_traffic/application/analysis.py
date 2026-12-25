@@ -89,23 +89,32 @@ class AnalysisService:
         self._policy = policy
         self._checkpoints: dict[JunctionId, _Checkpoint] = {}
 
-    def analyze_all(self) -> list[JunctionCongestion]:
-        """Score every junction, most congested first."""
-        results = [self._analyze(junction) for junction in self._junctions.list_all()]
+    def analyze_all(self, *, update_alerts: bool = True) -> list[JunctionCongestion]:
+        """Score every junction, most congested first.
+
+        Args:
+            update_alerts: Must be false while events are known to be missing. Every
+                queue then looks stuck, so alerts neither open nor close.
+        """
+        results = [
+            self._analyze(junction, update_alerts=update_alerts)
+            for junction in self._junctions.list_all()
+        ]
         return sorted(results, key=lambda result: result.load, reverse=True)
 
     def analyze(self, junction_id: JunctionId) -> JunctionCongestion:
         """Score one junction now and store the result."""
-        return self._analyze(self._junctions.get(junction_id))
+        return self._analyze(self._junctions.get(junction_id), update_alerts=True)
 
-    def _analyze(self, junction: Junction) -> JunctionCongestion:
+    def _analyze(self, junction: Junction, *, update_alerts: bool) -> JunctionCongestion:
         now = self._clock.now()
         checkpoint = self._advance_checkpoint(junction, now)
         queues = self._replay(junction, checkpoint, now)
         measurements = self._measure(junction.junction_id, queues, now)
         result = self._model.assess(junction, measurements, now)
         self._congestion.add(result)
-        self._alert_monitor.update(junction, queues, now)
+        if update_alerts:
+            self._alert_monitor.update(junction, queues, now)
         return result
 
     def _measure(

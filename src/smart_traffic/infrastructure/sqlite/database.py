@@ -61,10 +61,6 @@ class SqliteDatabase:
         with self.transaction():
             schema.migrate(self._connection)
 
-    def claim(self) -> bool:
-        """Succeed always: a file is used by one city, on one computer."""
-        return True
-
     def close(self) -> None:
         """Close the connection."""
         self._connection.close()

@@ -2,16 +2,25 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
-from pathlib import Path
 
 import pytest
 from tests.databases import OpenDatabase, count_rows
 
 from smart_traffic.infrastructure.sql.database import Database
-from smart_traffic.infrastructure.sql.maintenance import TABLES, delete_everything
 from smart_traffic.infrastructure.sqlite.database import SqliteDatabase
-from smart_traffic.infrastructure.storage import open_database as open_location
 
+TABLES = (
+    "junctions",
+    "movements",
+    "phases",
+    "phase_movements",
+    "sensor_events",
+    "congestion_snapshots",
+    "movement_snapshots",
+    "alerts",
+    "green_periods",
+    "road_links",
+)
 INSERT = """
     INSERT INTO junctions (
         junction_id, name, cycle_us, min_green_us, max_green_us, yellow_us, all_red_us, position
@@ -53,22 +62,15 @@ def test_snapshot_does_not_block_a_writer_and_does_not_see_it(
         assert count_rows(reader, "junctions") == 1
 
 
-def test_everything_is_deleted_and_the_schema_stays(database: Database) -> None:
-    database.execute(INSERT, ("j1",))
-
-    delete_everything(database)
-
-    assert [count_rows(database, table) for table in TABLES] == [0] * len(TABLES)
-
-
 def test_many_processes_may_prepare_a_new_database_at_once(open_database: OpenDatabase) -> None:
     with closing(open_database()) as database:
-        for table in TABLES:
-            database.execute(f"DROP TABLE {table}")
         if isinstance(database, SqliteDatabase):
             database.execute("PRAGMA user_version = 0")
         else:
-            database.execute("DROP TABLE schema_versions")
+            for table in ("queue_changes", "city", "heartbeats", "schema_versions"):
+                database.execute(f"DROP TABLE {table}")
+        for table in reversed(TABLES):
+            database.execute(f"DROP TABLE {table}")
 
     def prepare(_: int) -> int:
         with closing(open_database()) as database:
@@ -77,8 +79,3 @@ def test_many_processes_may_prepare_a_new_database_at_once(open_database: OpenDa
 
     with ThreadPoolExecutor(max_workers=6) as pool:
         assert list(pool.map(prepare, range(6))) == [0] * 6
-
-
-def test_file_name_opens_sqlite(tmp_path: Path) -> None:
-    with closing(open_location(str(tmp_path / "file.db"))) as database:
-        assert isinstance(database, SqliteDatabase)

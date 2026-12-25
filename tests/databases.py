@@ -45,7 +45,7 @@ def empty_postgres_url() -> Iterator[str]:
 @contextmanager
 def empty_postgres() -> Iterator[Callable[[], PostgresDatabase]]:
     with empty_postgres_url() as url:
-        yield lambda: PostgresDatabase(url)
+        yield lambda: PostgresDatabase.connect(url)
 
 
 def count_rows(database: Database, table: str) -> int:

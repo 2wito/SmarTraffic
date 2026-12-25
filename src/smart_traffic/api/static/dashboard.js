@@ -4,7 +4,7 @@ import { createMap } from "./junction-map.js";
 import { createQueueEditor } from "./queue-editor.js";
 import { listenToSettings, showSettings } from "./settings.js";
 import {
-  ALERT_TITLES, LEVELS, SIGNAL_MODES, alertExplanation, approachingText, duration, laneName,
+  ALERT_TITLES, LEVELS, PARTS, SIGNAL_MODES, alertExplanation, approachingText, duration, laneName,
   roadName, vehicles,
 } from "./words.js";
 
@@ -136,6 +136,12 @@ function showConnection(problem) {
   if (page.connection.textContent !== problem) page.connection.textContent = problem;
 }
 
+function partsProblem(status) {
+  if (status.stopped_parts.length === 0) return staleProblem(status);
+  const names = status.stopped_parts.map((part) => PARTS[part]).join(", ");
+  return `לא פועל כרגע: ${names}. הנתונים למטה אינם עדכניים.`;
+}
+
 function staleProblem(status) {
   const key = status.junctions.map(({ congestion }) => congestion?.measured_at).join();
   if (key !== lastMeasurement.key) lastMeasurement = { key, seenAt: performance.now() };
@@ -155,7 +161,7 @@ async function refresh() {
     showSettings(status.settings);
     status.junctions.forEach(showJunction);
     showAlerts(status);
-    showConnection(staleProblem(status));
+    showConnection(partsProblem(status));
   } catch (error) {
     reportNoConnection(error);
   }

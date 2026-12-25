@@ -6,7 +6,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from smart_traffic.api.app import create_app
-from smart_traffic.api.system import LiveSettings
+from smart_traffic.api.system import LiveSettings, SystemUnavailableError
+from smart_traffic.application.city import CityPart
 from smart_traffic.application.forecast import Platoon
 from smart_traffic.application.overview import JunctionStatus
 from smart_traffic.domain.alert import Alert, AlertKind
@@ -27,7 +28,8 @@ class FakeSystem:
         self.settings = LiveSettings(speed=10)
         self.queue_changes: list[tuple[str, str, int]] = []
         self.statuses: list[JunctionStatus] = []
-        self.running = True
+        self.stopped_parts: list[CityPart] = []
+        self.is_available = True
 
     def real_now(self) -> datetime:
         return NOON
@@ -35,8 +37,8 @@ class FakeSystem:
     def simulated_now(self) -> datetime:
         return NOON
 
-    def is_running(self) -> bool:
-        return self.running
+    def list_stopped_parts(self) -> list[CityPart]:
+        return self.stopped_parts
 
     def get_settings(self) -> LiveSettings:
         return self.settings
@@ -51,6 +53,8 @@ class FakeSystem:
         return change // 2
 
     def read_overview(self) -> list[JunctionStatus]:
+        if not self.is_available:
+            raise SystemUnavailableError
         return self.statuses
 
 
@@ -87,6 +91,7 @@ def test_system_without_junctions_returns_an_empty_list(client: TestClient) -> N
         "real_now": "2026-01-01T12:00:00Z",
         "now": "2026-01-01T12:00:00Z",
         "settings": {"speed": 10.0, "smart_lights": True, "green_wave": True},
+        "stopped_parts": [],
         "junctions": [],
     }
 
@@ -166,10 +171,19 @@ def test_alert_says_where_it_is(
 def test_health_reports_a_system_that_stopped(client: TestClient, system: FakeSystem) -> None:
     assert client.get("/api/health").status_code == 200
 
-    system.running = False
+    system.stopped_parts = [CityPart.INGEST]
     response = client.get("/api/health")
 
     assert (response.status_code, response.json()) == (503, {"healthy": False})
+    assert client.get("/api/status").json()["stopped_parts"] == ["ingest"]
+    assert client.get("/api/alive").status_code == 200
+
+
+def test_system_that_does_not_answer_is_reported(client: TestClient, system: FakeSystem) -> None:
+    system.is_available = False
+
+    assert client.get("/api/status").status_code == 503
+    assert client.get("/api/alive").status_code == 200
 
 
 @pytest.mark.parametrize(

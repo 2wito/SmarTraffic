@@ -184,6 +184,38 @@ impossible value raises `InvalidValueError` instead of spreading. This includes
 negative, non-finite and unrealistically large numbers, a fraction of a vehicle,
 times without a zone, and text that is empty, too long or contains control characters.
 
+## Separate services
+
+`serve` runs everything in one process. In `compose.yaml` the same code runs as four
+services, which share only PostgreSQL and a queue that speaks the protocol of Amazon SQS.
+
+```mermaid
+flowchart LR
+    connector -->|events| queue[(SQS FIFO)] --> ingest --> db[(PostgreSQL)]
+    db <--> controller
+    db <--> dashboard
+    db <-->|lights, requests| connector
+```
+
+- **Order.** Every junction is a message group, so its events stay in order.
+- **No lost events.** The connector keeps events until the queue accepts them. The ingest
+  confirms a message only after the event was stored. A repeated delivery is recognised by
+  the event id. Outages of up to 15 minutes of city time lose nothing.
+- **Nonsense** goes to a queue of rejected messages at once and holds up nobody.
+- **One controller, one connector.** The active one holds an advisory lock on the
+  connection that it also uses for writing. If it crashes, the server releases the lock,
+  and a waiting copy takes over.
+- **City time** is stored in the `city` table as an anchor and a speed. It never runs more
+  than 3 seconds ahead of the connector, so without a connector the city stands still.
+- **Alerts** pause while events are known to be missing. The ingest reports until when it
+  has stored them. Without this, every queue looks stuck during an outage.
+- **Signs of life.** Every service writes one to the database, which the dashboard shows,
+  and one to a file, which tells the container runtime whether the process is stuck.
+- Traffic older than 24 hours is deleted.
+
+If the simulated connector crashes, the vehicles that were between two junctions disappear,
+and the queues are filled again from the last measurement.
+
 ## Database
 
 The repositories in `infrastructure/sql/` are written once, in SQL that SQLite and
@@ -191,9 +223,7 @@ PostgreSQL both understand. Only the connection and the schema differ, in
 `infrastructure/sqlite/` and `infrastructure/postgres/`. The same tests run on both.
 
 - SQLite is the default. It needs no server and suits simulations and development.
-- PostgreSQL is used when `SMART_TRAFFIC_DATABASE_URL` is set, as in `compose.yaml`.
-  One process at a time may control the city: it holds an advisory lock, which the
-  server releases even if the process crashes.
+- PostgreSQL is shared by the separate services.
 
 A schema change is appended to `MIGRATIONS` in both `schema.py` files. Event times are
 stored as whole microseconds since 1970 in UTC.
@@ -207,6 +237,7 @@ uses a schema of its own. Without the variable, these tests are skipped.
 | `sensor_events` | Every accepted event; the source of truth |
 | `congestion_snapshots`, `movement_snapshots` | Every analysis |
 | `alerts` | Active and closed alerts |
+| `city`, `queue_changes`, `heartbeats` | What the services share (PostgreSQL only) |
 | `road_links` | Roads between the junctions, with travel time and share of vehicles |
 | `green_periods` | Every green light with its reason; the last one is the current state |
 
@@ -223,9 +254,6 @@ uses a schema of its own. Without the variable, these tests are skipped.
 | Queues are derived from events, not stored | Late events correct the past, and there is no second truth to keep in step |
 
 ## Known limits
-
-- If PostgreSQL stops, the city stops too. The health check reports it, and the dashboard
-  must be started again.
 
 - The green wave looks only one junction back, and the travel time is fixed.
 - A single missed departure on a quiet road looks like a stuck vehicle until the next one

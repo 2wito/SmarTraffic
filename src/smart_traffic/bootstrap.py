@@ -1,6 +1,7 @@
 """Connects the use cases to the database."""
 
 from dataclasses import dataclass
+from typing import Final
 
 from smart_traffic.application.alerting import AlertMonitor
 from smart_traffic.application.analysis import AnalysisPolicy, AnalysisService
@@ -29,6 +30,9 @@ from smart_traffic.infrastructure.sql.sensor_event_repository import (
     SqlSensorEventRepository,
 )
 
+INGESTION_POLICY: Final = IngestionPolicy()
+ANALYSIS_POLICY: Final = AnalysisPolicy()
+
 
 @dataclass(frozen=True, slots=True)
 class Application:
@@ -42,9 +46,13 @@ class Application:
     analysis: AnalysisService
 
 
-def build_application(database: Database, clock: Clock) -> Application:
-    """Prepare the database and build the services on top of it."""
-    database.migrate()
+def build_application(
+    database: Database,
+    clock: Clock,
+    ingestion_policy: IngestionPolicy = INGESTION_POLICY,
+    analysis_policy: AnalysisPolicy = ANALYSIS_POLICY,
+) -> Application:
+    """Build the services on top of a database with the latest schema."""
     junctions = SqlJunctionRepository(database)
     events = SqlSensorEventRepository(database)
     congestion = SqlCongestionRepository(database)
@@ -54,7 +62,7 @@ def build_application(database: Database, clock: Clock) -> Application:
         roads=SqlRoadLinkRepository(database),
         congestion=congestion,
         alerts=alerts,
-        ingestion=IngestionService(junctions, events, clock, IngestionPolicy()),
+        ingestion=IngestionService(junctions, events, clock, ingestion_policy),
         analysis=AnalysisService(
             junctions,
             events,
@@ -63,7 +71,7 @@ def build_application(database: Database, clock: Clock) -> Application:
             alert_monitor=AlertMonitor(alerts, AlertRule()),
             clock=clock,
             model=CongestionModel(),
-            policy=AnalysisPolicy(),
+            policy=analysis_policy,
         ),
     )
 

@@ -80,9 +80,11 @@ class TrafficSimulation:
         accidents: Sequence[Accident] = (),
         emergencies: Sequence[EmergencyCall] = (),
         missed_events: float = 0,
+        run_id: str = "sim",
     ) -> None:
         require_between("missed_events", missed_events, 0, 1)
         self._missed_events = missed_events
+        self._run_id = run_id
         self._sensor_random = Random(f"{seed}/sensors")
         self._started_at = started_at
         self._elapsed = timedelta(0)
@@ -172,6 +174,14 @@ class TrafficSimulation:
         ]
         return changed
 
+    def possible_change(self, junction_id: JunctionId, movement_id: MovementId, change: int) -> int:
+        """Return what ``change_queue`` would change, without doing it."""
+        return self.lanes[junction_id, movement_id].possible_change(change)
+
+    def restore_queue(self, junction_id: JunctionId, movement_id: MovementId, count: int) -> None:
+        """Fill a lane with vehicles that the sensors already reported before."""
+        self.lanes[junction_id, movement_id].add_waiting(count, self._elapsed)
+
     def _send_on(self, place: tuple[JunctionId, MovementId], moment: timedelta) -> None:
         """Let a vehicle drive to the next junction, unless it turns off before."""
         link = self._links.get(place)
@@ -192,7 +202,7 @@ class TrafficSimulation:
     ) -> SensorEvent:
         self._event_count += 1
         return SensorEvent(
-            event_id=EventId(f"sim-{self._event_count}"),
+            event_id=EventId(f"{self._run_id}-{self._event_count}"),
             junction_id=junction_id,
             movement_id=movement_id,
             event_type=event_type,

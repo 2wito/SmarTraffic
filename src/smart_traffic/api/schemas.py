@@ -1,13 +1,14 @@
 """The JSON that the API returns. Clients depend on it, so change it with care."""
 
 import math
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta
 from typing import Annotated, Final, Self
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from smart_traffic.api.system import LiveSettings
+from smart_traffic.application.city import CityPart
 from smart_traffic.application.forecast import Platoon
 from smart_traffic.application.overview import JunctionStatus
 from smart_traffic.domain.alert import Alert, AlertKind
@@ -208,6 +209,8 @@ class StatusResponse(BaseModel):
     now: AwareDatetime
     """The simulated time, to which all other times refer."""
     settings: SettingsView
+    stopped_parts: list[CityPart]
+    """Parts of the system that do not work right now."""
     junctions: list[JunctionView]
 
     @classmethod
@@ -218,6 +221,7 @@ class StatusResponse(BaseModel):
         real_now: datetime,
         now: datetime,
         settings: LiveSettings,
+        stopped_parts: Sequence[CityPart],
     ) -> Self:
         """Convert from the domain."""
         names = {item.junction.junction_id: item.junction.name for item in statuses}
@@ -225,12 +229,13 @@ class StatusResponse(BaseModel):
             real_now=real_now,
             now=now,
             settings=SettingsView.of(settings),
+            stopped_parts=list(stopped_parts),
             junctions=[JunctionView.of(item, now, names) for item in statuses],
         )
 
 
 class HealthResponse(BaseModel):
-    """Whether new measurements are being produced."""
+    """Whether everything works."""
 
     healthy: bool
 
