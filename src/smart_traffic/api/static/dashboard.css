@@ -1,0 +1,153 @@
+:root {
+  color-scheme: light dark;
+  --ground: #dfe5e1;
+  --ink: #16201c;
+  --ink-soft: #4a5a53;
+  --rule: #b9c4be;
+  --sign: #0b57a4;
+  --asphalt: #3a4246;
+  --lane-light: #4cc38a;
+  --lane-moderate: #f5b817;
+  --lane-heavy: #ff5a4d;
+  --text-light: #0f6b42;
+  --text-moderate: #7a5200;
+  --text-heavy: #b3231a;
+  --alarm: #b3231a;
+  --warning: #7a5200;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ground: #1b2421;
+    --ink: #edf2ef;
+    --ink-soft: #a9b8b1;
+    --rule: #3d4b45;
+    --sign: #1766b8;
+    --asphalt: #46504f;
+    --text-light: #5fd39b;
+    --text-moderate: #f5b817;
+    --text-heavy: #ff8a80;
+  }
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  padding: 1.5rem clamp(1rem, 3vw, 3rem) 2rem;
+  background: var(--ground);
+  color: var(--ink);
+  font: 1rem/1.5 Heebo, "Segoe UI", Arial, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+h1, h2, p, ul { margin: 0; padding: 0; }
+
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.25rem 2rem;
+  margin-block-end: 1.25rem;
+}
+.top h1 { font-size: 1.75rem; line-height: 1.2; }
+.clock { color: var(--ink-soft); }
+.clock time { color: var(--ink); font-size: 1.25rem; font-weight: 600; }
+
+.connection {
+  margin-block-end: 1rem;
+  padding: 0.6rem 1rem;
+  border: 2px solid var(--ink);
+  font-weight: 600;
+}
+
+.alerts { list-style: none; }
+.alert {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.75rem;
+  margin-block-end: 0.5rem;
+  padding: 0.7rem 1rem;
+  background: var(--warning);
+  color: #fff;
+  animation: arrive 0.35s ease-out;
+}
+.alert.possible_incident { background: var(--alarm); }
+.alert strong { font-size: 1.1rem; }
+
+@keyframes arrive { from { transform: translateY(-0.75rem); opacity: 0; } }
+
+.junctions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(19rem, 100%), 1fr));
+  gap: 2.5rem clamp(1.5rem, 3vw, 3rem);
+  margin-block: 1.25rem 2rem;
+}
+.junction {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-content: start;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+}
+.junction > .map, .junction > .priority, .junction > details { grid-column: 1 / -1; }
+
+.sign {
+  justify-self: start;
+  padding: 0.3rem 0.9rem;
+  border-radius: 6px;
+  background: var(--sign);
+  box-shadow: inset 0 0 0 2px var(--sign), inset 0 0 0 3.5px #fff;
+  color: #fff;
+  font-size: 1.2rem;
+  overflow-wrap: anywhere;
+}
+.score { text-align: end; line-height: 1.1; }
+.score strong { font-size: 2.5rem; font-weight: 700; }
+.score.light { color: var(--text-light); }
+.score.moderate { color: var(--text-moderate); }
+.score.heavy { color: var(--text-heavy); }
+
+.map svg { display: block; width: 100%; max-width: 26rem; margin-inline: auto; }
+.asphalt { fill: var(--asphalt); }
+.marking { stroke: #fff; fill: none; }
+.centre { stroke-width: 1.5; }
+.divider { stroke-width: 1; stroke-dasharray: 5 5; opacity: 0.6; }
+.stop { stroke-width: 3; }
+.arrow { stroke-width: 1.5; opacity: 0.75; stroke-linecap: round; stroke-linejoin: round; }
+.side { fill: var(--ink-soft); font-size: 11px; }
+.car.light { fill: var(--lane-light); }
+.car.moderate { fill: var(--lane-moderate); }
+.car.heavy { fill: var(--lane-heavy); }
+.blocked { fill: none; stroke: var(--lane-heavy); stroke-width: 3; animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: 0.25; } }
+
+.priority { min-height: 3em; }
+
+summary { width: fit-content; cursor: pointer; color: var(--ink-soft); }
+:focus-visible { outline: 3px solid var(--sign); outline-offset: 3px; }
+details { overflow-x: auto; }
+table { width: 100%; margin-block-start: 0.5rem; border-collapse: collapse; font-size: 0.9rem; }
+th, td { padding: 0.35rem 0.25rem; border-block-end: 1px solid var(--rule); text-align: start; }
+thead th { color: var(--ink-soft); font-weight: 400; }
+tbody th { font-weight: 400; }
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.5rem;
+  padding-block-start: 1rem;
+  border-block-start: 1px solid var(--rule);
+  color: var(--ink-soft);
+  font-size: 0.9rem;
+}
+.swatch { display: inline-block; width: 0.75rem; height: 0.75rem; }
+.swatch.light { background: var(--lane-light); }
+.swatch.moderate { background: var(--lane-moderate); }
+.swatch.heavy { background: var(--lane-heavy); }
+
+@media (prefers-reduced-motion: reduce) {
+  .alert, .blocked { animation: none; }
+}

@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>מצב הצמתים</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="dashboard.css">
+</head>
+<body>
+  <header class="top">
+    <h1>מצב הצמתים</h1>
+    <p class="clock"><time id="clock">--:--:--</time> <span id="speed"></span></p>
+  </header>
+
+  <p id="connection" class="connection" role="status" hidden></p>
+  <ul id="alerts" class="alerts" aria-live="assertive"></ul>
+
+  <main id="junctions" class="junctions"></main>
+
+  <footer class="legend">
+    <span><i class="swatch light"></i> זורם, מתחת ל־4</span>
+    <span><i class="swatch moderate"></i> עמוס, 4 עד 6.9</span>
+    <span><i class="swatch heavy"></i> פקוק, 7 ומעלה</span>
+    <span>כל מלבן הוא רכב שממתין. הנתיב הסמוך לקו האמצע פונה שמאלה.</span>
+  </footer>
+
+  <template id="junction-template">
+    <article class="junction">
+      <h2 class="sign"></h2>
+      <p class="score"><strong></strong> <span></span></p>
+      <div class="map"></div>
+      <p class="priority"></p>
+      <details>
+        <summary>כל הנתיבים</summary>
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">נתיב</th><th scope="col">ציון</th><th scope="col">רכבים</th>
+              <th scope="col">המתנה</th><th scope="col">מגיעים בדקה</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </details>
+    </article>
+  </template>
+
+  <noscript>צריך להפעיל JavaScript בדפדפן כדי לראות את הצמתים.</noscript>
+  <script type="module" src="dashboard.js"></script>
+</body>
+</html>
