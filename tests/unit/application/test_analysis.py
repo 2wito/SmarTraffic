@@ -12,6 +12,7 @@ from tests.fakes import (
     InMemoryAlerts,
     InMemoryCongestion,
     InMemoryEvents,
+    InMemoryGreens,
     InMemoryJunctions,
 )
 
@@ -23,16 +24,18 @@ from smart_traffic.domain.congestion import TrafficMeasurement
 from smart_traffic.domain.congestion_model import CongestionModel
 from smart_traffic.domain.identifiers import EventId, JunctionId, MovementId, PhaseId
 from smart_traffic.domain.junction import Junction
+from smart_traffic.domain.junction_signal import GreenPeriod, SignalMode
 from smart_traffic.domain.movement import Direction, Movement, Turn
 from smart_traffic.domain.sensor_event import SensorEvent, SensorEventType
 from smart_traffic.domain.signal import Phase
+from smart_traffic.domain.vehicle_queue import QueueRules
 
 START = datetime(2026, 1, 1, 12, tzinfo=UTC)
 ARRIVED = SensorEventType.VEHICLE_ARRIVED
 DEPARTED = SensorEventType.VEHICLE_DEPARTED
 NORTH, SOUTH = MovementId("north"), MovementId("south")
 J1, J2 = JunctionId("j1"), JunctionId("j2")
-POLICY = AnalysisPolicy(forget_after=timedelta(minutes=15))
+POLICY = AnalysisPolicy(queue_rules=QueueRules(forget_after=timedelta(minutes=15)))
 
 
 def seconds(value: float) -> timedelta:
@@ -59,6 +62,7 @@ class World:
     clock: FakeClock = field(default_factory=lambda: FakeClock(START))
     events: InMemoryEvents = field(default_factory=InMemoryEvents)
     congestion: InMemoryCongestion = field(default_factory=InMemoryCongestion)
+    greens: InMemoryGreens = field(default_factory=InMemoryGreens)
     alerts: InMemoryAlerts = field(default_factory=InMemoryAlerts)
     ids: "count[int]" = field(default_factory=count)
 
@@ -68,6 +72,7 @@ class World:
             junctions,
             self.events,
             self.congestion,
+            self.greens,
             alert_monitor=AlertMonitor(self.alerts, AlertRule()),
             clock=self.clock,
             model=CongestionModel(),
@@ -84,6 +89,11 @@ class World:
         event_id = EventId(f"e{next(self.ids)}")
         occurred_at = START + seconds(at)
         self.events.add(SensorEvent(event_id, junction_id, movement_id, event_type, occurred_at))
+
+    def add_green(self, start: float, end: float) -> None:
+        """Give both directions a green light."""
+        times = (START + seconds(start), START + seconds(end))
+        self.greens.save(GreenPeriod(J1, PhaseId("ns"), *times, SignalMode.FIXED))
 
     def measure(self, service: AnalysisService, at: float) -> TrafficMeasurement:
         """Analyse at the given time and return the measurement of the north."""
@@ -140,6 +150,19 @@ def test_vehicle_waiting_since_before_the_checkpoint_is_still_counted(world: Wor
 
     assert world.measure(service, at=10).queue_length == 1
     assert world.measure(service, at=300) == TrafficMeasurement(1, seconds(300), 0.0)
+
+
+def test_missed_departure_is_corrected_on_the_next_green(world: World) -> None:
+    service = world.start_service()
+    world.add_green(20, 50)
+    world.record(ARRIVED, at=0)
+    world.record(ARRIVED, at=1)
+    world.record(DEPARTED, at=21)
+
+    assert world.measure(service, at=25).queue_length == 1
+    assert world.measure(service, at=30).queue_length == 0
+    assert world.measure(service, at=400).queue_length == 0
+    assert not world.alerts.active
 
 
 def test_late_event_corrects_the_queue(world: World) -> None:
@@ -223,13 +246,15 @@ observations = st.lists(
 )
 
 
-@settings(deadline=None)
+@settings(deadline=None, max_examples=100)
 @given(observations=observations, step=st.integers(10, 200))
 def test_checkpoints_never_change_the_result(
     observations: list[tuple[int, SensorEventType, int]], step: int
 ) -> None:
     """Regular analysis with late deliveries must equal one analysis of all events."""
     world = World()
+    for start in range(0, 1900, 60):
+        world.add_green(start, start + 30)
     service = world.start_service()
     pending = sorted(observations, key=lambda item: (item[0] + item[2], item[0]))
     for now in range(0, 1900, step):
@@ -245,10 +270,9 @@ def test_checkpoints_never_change_the_result(
     "build",
     [
         lambda: AnalysisPolicy(flow_window=seconds(0)),
-        lambda: AnalysisPolicy(forget_after=seconds(-1)),
         lambda: AnalysisPolicy(settling_time=seconds(0)),
-        lambda: AnalysisPolicy(forget_after=seconds(1), startup_history=seconds(69)),
-        lambda: AnalysisPolicy(forget_after=seconds(100), startup_history=seconds(99)),
+        lambda: AnalysisPolicy(queue_rules=QueueRules(seconds(1)), startup_history=seconds(69)),
+        lambda: AnalysisPolicy(queue_rules=QueueRules(seconds(100)), startup_history=seconds(99)),
     ],
 )
 def test_impossible_windows_are_rejected(build: Callable[[], AnalysisPolicy]) -> None:

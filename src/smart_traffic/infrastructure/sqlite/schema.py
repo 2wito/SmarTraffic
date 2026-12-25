@@ -120,6 +120,36 @@ MIGRATIONS: Final[tuple[tuple[str, ...], ...]] = (
             f"ALTER TABLE junctions DROP COLUMN {name}_seconds",
         )
     ),
+    (
+        """
+        CREATE TABLE green_periods (
+            green_period_id INTEGER PRIMARY KEY,
+            junction_id     TEXT NOT NULL,
+            phase_id        TEXT NOT NULL,
+            started_at_us   INTEGER NOT NULL,
+            ends_at_us      INTEGER NOT NULL,
+            mode            TEXT NOT NULL,
+            UNIQUE (junction_id, started_at_us),
+            FOREIGN KEY (junction_id, phase_id) REFERENCES phases
+        ) STRICT
+        """,
+    ),
+    (
+        """
+        CREATE TABLE road_links (
+            road_link_id   INTEGER PRIMARY KEY,
+            from_junction  TEXT NOT NULL,
+            from_movement  TEXT NOT NULL,
+            to_junction    TEXT NOT NULL,
+            to_movement    TEXT NOT NULL,
+            travel_time_us INTEGER NOT NULL,
+            share          REAL NOT NULL,
+            UNIQUE (from_junction, from_movement, to_junction, to_movement),
+            FOREIGN KEY (from_junction, from_movement) REFERENCES movements,
+            FOREIGN KEY (to_junction, to_movement) REFERENCES movements
+        ) STRICT
+        """,
+    ),
 )
 
 

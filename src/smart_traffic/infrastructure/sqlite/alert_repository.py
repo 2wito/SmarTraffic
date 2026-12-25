@@ -72,3 +72,8 @@ class SqliteAlertRepository:
             )
             for row in rows
         ]
+
+    def count(self) -> int:
+        """Return how many alerts were ever raised, in all junctions."""
+        count: int = self._connection.execute("SELECT count(*) FROM alerts").fetchone()[0]
+        return count

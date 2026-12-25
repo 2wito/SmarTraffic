@@ -39,7 +39,6 @@ function drawRoads(svg) {
     const [straight, left] = [CENTRE - HALF_ROAD, CENTRE - LANE];
     draw("path", { class: "marking centre", d: `M${CENTRE} 0V${STOP}` }, arm);
     draw("path", { class: "marking divider", d: `M${left} 0V${STOP}` }, arm);
-    draw("path", { class: "marking stop", d: `M${straight} ${STOP}H${CENTRE}` }, arm);
     const x = straight + LANE / 2;
     draw("path", { class: "marking arrow", d: `M${x} ${STOP + 5}v11m-3 -3l3 3l3 -3` }, arm);
     const turn = `M${left + 7} ${STOP + 5}v7h8m-3 -3l3 3l-3 3`;
@@ -53,10 +52,11 @@ function drawRoads(svg) {
   }
 }
 
-function drawQueue(movement, isBlocked, parent) {
+function drawLane(movement, light, isBlocked, parent, onLaneClick) {
   const lane = draw(
     "g", { transform: `rotate(${ROTATION[movement.direction]} ${CENTRE} ${CENTRE})` }, parent,
   );
+  lane.addEventListener("click", () => onLaneClick(movement.id));
   draw("title", {}, lane).textContent =
     `${laneName(movement)}: ${vehicles(movement.queue_length)}`;
   const x = LANE_LEFT_EDGE[movement.turn];
@@ -78,22 +78,27 @@ function drawQueue(movement, isBlocked, parent) {
       rx: 1,
     }, lane);
   }
+  const line = `M${x + 1} ${STOP}h${LANE - 2}`;
+  draw("path", { class: `marking lamp ${light}`, d: line }, lane);
   if (isBlocked) {
     draw("rect", { class: "blocked", x, y: 2, width: LANE, height: STOP - 2 }, lane);
   }
 }
 
-export function createMap() {
+export function createMap({ onLaneClick }) {
   const element = draw("svg", { viewBox: `0 0 ${SIZE} ${SIZE}`, role: "img" });
   drawRoads(element);
   const queues = draw("g", {}, element);
   return {
     element,
-    update(movements, blocked, name) {
+    update({ movements, signal, blocked, name }) {
       const total = movements.reduce((sum, { queue_length: length }) => sum + length, 0);
       element.setAttribute("aria-label", `${name}, ${vehicles(total)}. הפירוט בטבלה.`);
       queues.replaceChildren();
-      for (const movement of movements) drawQueue(movement, blocked.has(movement.id), queues);
+      for (const movement of movements) {
+        const light = signal?.movements.includes(movement.id) ? signal.light : "red";
+        drawLane(movement, light, blocked.has(movement.id), queues, onLaneClick);
+      }
     },
   };
 }

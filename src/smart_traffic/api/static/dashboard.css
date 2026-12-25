@@ -14,6 +14,7 @@
   --text-heavy: #b3231a;
   --alarm: #b3231a;
   --warning: #7a5200;
+  --emergency-text: #b3231a;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -27,6 +28,7 @@
     --text-light: #5fd39b;
     --text-moderate: #f5b817;
     --text-heavy: #ff8a80;
+    --emergency-text: #ff8a80;
   }
 }
 
@@ -43,17 +45,56 @@ body {
 
 h1, h2, p, ul { margin: 0; padding: 0; }
 
-.top {
+.top { margin-block-end: 1rem; text-align: center; }
+.top h1 { font-size: 1.25rem; line-height: 1.2; }
+.clock {
+  font-size: clamp(1.75rem, 6vw, 3.25rem);
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.clock time { display: inline-flex; gap: 0.35em; align-items: baseline; direction: ltr; }
+.clock b { font-weight: 700; }
+.clock abbr { color: var(--ink-soft); font-size: 0.45em; text-decoration: none; }
+.simulated-clock { min-height: 1.5em; color: var(--ink-soft); }
+
+.controls {
   display: flex;
   flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 0.25rem 2rem;
+  justify-content: center;
+  align-items: center;
+  gap: 0.5rem 2rem;
   margin-block-end: 1.25rem;
+  padding-block: 0.75rem;
+  border-block: 1px solid var(--rule);
 }
-.top h1 { font-size: 1.75rem; line-height: 1.2; }
-.clock { color: var(--ink-soft); }
-.clock time { color: var(--ink); font-size: 1.25rem; font-weight: 600; }
+.controls label { display: flex; align-items: center; gap: 0.6rem; min-height: 2.75rem; }
+.switch { cursor: pointer; }
+.switch input {
+  appearance: none;
+  position: relative;
+  width: 3rem;
+  height: 1.6rem;
+  margin: 0;
+  border-radius: 1rem;
+  background: var(--ink-soft);
+  cursor: pointer;
+}
+.switch input::before {
+  content: "";
+  position: absolute;
+  inset-block-start: 0.2rem;
+  inset-inline-start: 0.2rem;
+  width: 1.2rem;
+  height: 1.2rem;
+  border-radius: 50%;
+  background: #fff;
+  transition: inset-inline-start 0.15s;
+}
+.switch input:checked { background: var(--sign); }
+.switch input:checked::before { inset-inline-start: 1.6rem; }
+.switch:has(input:disabled) { opacity: 0.5; cursor: not-allowed; }
+.speed input { width: 10rem; accent-color: var(--sign); }
+.speed output { min-width: 4.5rem; font-weight: 600; }
 
 .connection {
   margin-block-end: 1rem;
@@ -92,7 +133,7 @@ h1, h2, p, ul { margin: 0; padding: 0; }
   gap: 0.75rem;
   min-width: 0;
 }
-.junction > .map, .junction > .priority, .junction > details { grid-column: 1 / -1; }
+.junction > .map, .junction > .signal, .junction > .approaching, .junction > .priority, .junction > .queue-editor, .junction > details { grid-column: 1 / -1; }
 
 .sign {
   justify-self: start;
@@ -115,7 +156,9 @@ h1, h2, p, ul { margin: 0; padding: 0; }
 .marking { stroke: #fff; fill: none; }
 .centre { stroke-width: 1.5; }
 .divider { stroke-width: 1; stroke-dasharray: 5 5; opacity: 0.6; }
-.stop { stroke-width: 3; }
+.lamp { stroke-width: 6; stroke: #ff5a4d; }
+.lamp.yellow { stroke: #f5b817; }
+.lamp.green { stroke: #3ddc84; stroke-width: 9; }
 .arrow { stroke-width: 1.5; opacity: 0.75; stroke-linecap: round; stroke-linejoin: round; }
 .side { fill: var(--ink-soft); font-size: 11px; }
 .car.light { fill: var(--lane-light); }
@@ -124,7 +167,29 @@ h1, h2, p, ul { margin: 0; padding: 0; }
 .blocked { fill: none; stroke: var(--lane-heavy); stroke-width: 3; animation: pulse 1.2s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: 0.25; } }
 
+.signal { min-height: 3em; font-weight: 600; }
+.signal.emergency { color: var(--emergency-text); }
+.signal.green_wave { color: var(--text-light); }
+.approaching { min-height: 1.5em; color: var(--ink-soft); }
 .priority { min-height: 3em; }
+
+.queue-editor { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.queue-editor[hidden] { display: none; }
+.queue-editor label { flex-basis: 100%; }
+.queue-editor select, .queue-editor button {
+  min-height: 2.5rem;
+  padding: 0.3rem 0.8rem;
+  border: 1px solid var(--ink-soft);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+}
+.queue-editor option { background: var(--ground); }
+.queue-editor button { cursor: pointer; }
+.queue-editor button:hover { background: var(--rule); }
+.queue-editor button:active { background: var(--sign); color: #fff; }
+.queue-result { flex-basis: 100%; min-height: 1.5em; color: var(--ink-soft); }
 
 summary { width: fit-content; cursor: pointer; color: var(--ink-soft); }
 :focus-visible { outline: 3px solid var(--sign); outline-offset: 3px; }
@@ -150,4 +215,5 @@ tbody th { font-weight: 400; }
 
 @media (prefers-reduced-motion: reduce) {
   .alert, .blocked { animation: none; }
+  .switch input::before { transition: none; }
 }

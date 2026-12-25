@@ -10,6 +10,7 @@ from smart_traffic.domain.errors import (
     InvalidJunctionError,
     InvalidValueError,
     UnknownMovementError,
+    UnknownPhaseError,
 )
 from smart_traffic.domain.identifiers import JunctionId, MovementId, PhaseId
 from smart_traffic.domain.junction import Junction
@@ -150,3 +151,11 @@ def test_fractions_of_a_second_add_up_exactly(make_junction: JunctionFactory) ->
     junction = make_junction(timing=timing(57.6, 10.1, 60, 3.1, 1.2))
 
     assert junction.green_per_cycle == timedelta(seconds=40.4)
+
+
+def test_phase_is_found_by_its_id(make_junction: JunctionFactory) -> None:
+    junction = make_junction()
+
+    assert junction.get_phase(PhaseId("east_west_left")).movement_ids == {"east_left", "west_left"}
+    with pytest.raises(UnknownPhaseError, match="ghost"):
+        junction.get_phase(PhaseId("ghost"))

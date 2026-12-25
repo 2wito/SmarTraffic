@@ -10,8 +10,17 @@
 <body>
   <header class="top">
     <h1>מצב הצמתים</h1>
-    <p class="clock"><time id="clock">--:--:--</time> <span id="speed"></span></p>
+    <p class="clock"><time id="clock"><span id="clock-date"></span> <b id="clock-time">--:--:--</b> <abbr title="זמן אוניברסלי מתואם">UTC</abbr></time></p>
+    <p id="simulated-clock" class="simulated-clock"></p>
   </header>
+
+  <section class="controls" aria-label="שליטה בסימולציה">
+    <label class="switch"><input type="checkbox" role="switch" id="smart-lights"> <span>רמזור חכם</span></label>
+    <label class="switch"><input type="checkbox" role="switch" id="green-wave"> <span>גל ירוק</span></label>
+    <label class="speed"><span>מהירות</span>
+      <input type="range" id="speed" min="1" max="10" step="1">
+      <output id="speed-value" for="speed"></output></label>
+  </section>
 
   <p id="connection" class="connection" role="status" hidden></p>
   <ul id="alerts" class="alerts" aria-live="assertive"></ul>
@@ -22,7 +31,8 @@
     <span><i class="swatch light"></i> זורם, מתחת ל־4</span>
     <span><i class="swatch moderate"></i> עמוס, 4 עד 6.9</span>
     <span><i class="swatch heavy"></i> פקוק, 7 ומעלה</span>
-    <span>כל מלבן הוא רכב שממתין. הנתיב הסמוך לקו האמצע פונה שמאלה.</span>
+    <span>כל מלבן הוא רכב שממתין. הנתיב הסמוך לקו האמצע פונה שמאלה. צבע קו העצירה הוא צבע הרמזור.</span>
+    <span>הכביש הראשי: צומת המרכז בצפון, צומת התחנה באמצע וצומת הפארק בדרום.</span>
   </footer>
 
   <template id="junction-template">
@@ -30,7 +40,16 @@
       <h2 class="sign"></h2>
       <p class="score"><strong></strong> <span></span></p>
       <div class="map"></div>
+      <p class="signal"></p>
+      <p class="approaching"></p>
       <p class="priority"></p>
+      <div class="queue-editor" role="group">
+        <label><span>שינוי תור</span> <select></select></label>
+        <button type="button" data-change="-1">הורד רכב</button>
+        <button type="button" data-change="1">הוסף רכב</button>
+        <button type="button" data-change="5">הוסף 5</button>
+        <p class="queue-result" role="status"></p>
+      </div>
       <details>
         <summary>כל הנתיבים</summary>
         <table>

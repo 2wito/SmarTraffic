@@ -8,7 +8,9 @@ from smart_traffic.domain.alert import Alert
 from smart_traffic.domain.congestion import JunctionCongestion
 from smart_traffic.domain.identifiers import JunctionId
 from smart_traffic.domain.junction import Junction
-from smart_traffic.domain.sensor_event import SensorEvent
+from smart_traffic.domain.junction_signal import GreenPeriod
+from smart_traffic.domain.road_link import RoadLink
+from smart_traffic.domain.sensor_event import SensorEvent, SensorEventType
 
 
 class Clock(Protocol):
@@ -31,7 +33,7 @@ class JunctionRepository(Protocol):
         ...
 
     def list_all(self) -> Sequence[Junction]:
-        """Return every junction, ordered by identifier."""
+        """Return every junction, in the order in which they were added."""
         ...
 
 
@@ -47,9 +49,24 @@ class SensorEventRepository(Protocol):
         ...
 
     def list_between(
-        self, junction_id: JunctionId, start: datetime, end: datetime
+        self,
+        junction_id: JunctionId,
+        start: datetime,
+        end: datetime,
+        only: SensorEventType | None = None,
     ) -> Sequence[SensorEvent]:
-        """Return the events with ``start <= occurred_at < end``, oldest first."""
+        """Return the events with ``start <= occurred_at < end``, oldest first.
+
+        Args:
+            junction_id: Junction whose events are returned.
+            start: Earliest time.
+            end: Time before which the events occurred.
+            only: Return only events of this type.
+        """
+        ...
+
+    def get_latest_time(self, junction_id: JunctionId) -> datetime | None:
+        """Return when the newest event occurred, or ``None`` if there is none."""
         ...
 
 
@@ -78,4 +95,38 @@ class AlertRepository(Protocol):
 
     def list_active(self, junction_id: JunctionId) -> Sequence[Alert]:
         """Return the active alerts of the junction, longest running first."""
+        ...
+
+    def count(self) -> int:
+        """Return how many alerts were ever raised, in all junctions."""
+        ...
+
+
+class GreenPeriodRepository(Protocol):
+    """History of the green lights."""
+
+    def save(self, period: GreenPeriod) -> None:
+        """Store a green light, or its new end if it was already stored."""
+        ...
+
+    def list_between(
+        self, junction_id: JunctionId, start: datetime, end: datetime
+    ) -> Sequence[GreenPeriod]:
+        """Return the lights that were green between the times, oldest first."""
+        ...
+
+    def get_latest(self, junction_id: JunctionId) -> GreenPeriod | None:
+        """Return the light that was stored last, or ``None`` before the first."""
+        ...
+
+
+class RoadLinkRepository(Protocol):
+    """Storage of the roads between junctions."""
+
+    def add(self, link: RoadLink) -> None:
+        """Store a road. Both of its junctions must exist."""
+        ...
+
+    def list_all(self) -> Sequence[RoadLink]:
+        """Return every road, in the order in which they were added."""
         ...

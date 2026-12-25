@@ -35,8 +35,8 @@ class SqliteJunctionRepository:
         return self._to_junction(row)
 
     def list_all(self) -> Sequence[Junction]:
-        """Return every junction, ordered by identifier."""
-        rows = self._connection.execute("SELECT * FROM junctions ORDER BY junction_id").fetchall()
+        """Return every junction, in the order in which they were added."""
+        rows = self._connection.execute("SELECT * FROM junctions ORDER BY rowid").fetchall()
         return [self._to_junction(row) for row in rows]
 
     def _insert_junction(self, junction: Junction) -> None:

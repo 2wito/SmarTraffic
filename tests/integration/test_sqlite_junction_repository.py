@@ -68,7 +68,7 @@ def test_existing_junction_is_not_overwritten(
     assert [junction.name for junction in repository.list_all()] == ["First"]
 
 
-def test_junctions_are_listed_by_id_with_their_own_parts(
+def test_junctions_are_listed_in_the_order_they_were_added(
     repository: SqliteJunctionRepository, make_junction: JunctionFactory
 ) -> None:
     second = make_junction(junction_id=JunctionId("j2"))
@@ -76,7 +76,7 @@ def test_junctions_are_listed_by_id_with_their_own_parts(
     repository.add(second)
     repository.add(first)
 
-    assert repository.list_all() == [first, second]
+    assert repository.list_all() == [second, first]
 
 
 def test_empty_database_lists_nothing(repository: SqliteJunctionRepository) -> None:

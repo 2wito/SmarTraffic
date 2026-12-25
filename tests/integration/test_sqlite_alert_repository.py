@@ -56,6 +56,7 @@ def test_resolved_alert_is_kept_as_history(
     repository.open(again)
 
     assert repository.list_active(J1) == [again]
+    assert repository.count() == 2
     stored = connection.execute("SELECT resolved_at_us - started_at_us FROM alerts").fetchall()
     assert [row[0] for row in stored] == [9 * 60 * 1_000_000, None]
 

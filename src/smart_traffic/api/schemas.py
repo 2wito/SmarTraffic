@@ -1,14 +1,25 @@
 """The JSON that the API returns. Clients depend on it, so change it with care."""
 
-from datetime import datetime
-from typing import Self
+import math
+from collections.abc import Mapping
+from datetime import datetime, timedelta
+from typing import Annotated, Final, Self
 
-from pydantic import AwareDatetime, BaseModel
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
+from smart_traffic.api.system import LiveSettings
+from smart_traffic.application.forecast import Platoon
 from smart_traffic.application.overview import JunctionStatus
 from smart_traffic.domain.alert import Alert, AlertKind
 from smart_traffic.domain.congestion import CongestionLevel, CongestionScore, MovementCongestion
+from smart_traffic.domain.identifiers import JunctionId
+from smart_traffic.domain.junction import Junction
+from smart_traffic.domain.junction_signal import GreenPeriod, Light, SignalMode
 from smart_traffic.domain.movement import Direction, Movement, Turn
+
+SLOWEST_SPEED: Final = 1
+FASTEST_SPEED: Final = 10
+LARGEST_QUEUE_CHANGE: Final = 20
 
 
 class ScoreView(BaseModel):
@@ -82,16 +93,58 @@ class CongestionView(BaseModel):
     """Movement that needs a green light most, or null if no vehicle waits."""
 
 
+class SignalView(BaseModel):
+    """The light of the movements that go now. All other movements see red."""
+
+    movements: list[str]
+    light: Light
+    mode: SignalMode
+    seconds_left: float | None
+    """Time until the green ends, or null if the light is not green."""
+
+    @classmethod
+    def of(cls, green: GreenPeriod, junction: Junction, now: datetime) -> Self:
+        """Convert from the domain."""
+        phase = next(item for item in junction.phases if item.phase_id == green.phase_id)
+        light = green.light_at(now, junction.timing)
+        left = (green.ends_at - now).total_seconds() if light is Light.GREEN else None
+        return cls(
+            movements=sorted(phase.movement_ids), light=light, mode=green.mode, seconds_left=left
+        )
+
+
+class PlatoonView(BaseModel):
+    """Vehicles on their way from another junction."""
+
+    movement: str
+    from_name: str
+    vehicles: int
+    seconds_until_first: float
+
+    @classmethod
+    def of(cls, platoon: Platoon, now: datetime, names: Mapping[JunctionId, str]) -> Self:
+        """Convert from the domain."""
+        first = max(platoon.arrivals[0] - now, timedelta(0))
+        return cls(
+            movement=platoon.link.to_movement,
+            from_name=names[platoon.link.from_junction],
+            vehicles=math.ceil(platoon.size),
+            seconds_until_first=first.total_seconds(),
+        )
+
+
 class JunctionView(BaseModel):
-    """One junction. ``congestion`` is null until the first analysis."""
+    """One junction. ``congestion`` and ``signal`` are null until they exist."""
 
     id: str
     name: str
     congestion: CongestionView | None
     alerts: list[AlertView]
+    signal: SignalView | None
+    approaching: list[PlatoonView]
 
     @classmethod
-    def of(cls, status: JunctionStatus) -> Self:
+    def of(cls, status: JunctionStatus, now: datetime, names: Mapping[JunctionId, str]) -> Self:
         """Convert from the domain."""
         junction = status.junction
         return cls(
@@ -102,21 +155,78 @@ class JunctionView(BaseModel):
                 AlertView.of(alert, junction.get_movement(alert.movement_id))
                 for alert in status.alerts
             ],
+            signal=SignalView.of(status.green, junction, now) if status.green else None,
+            approaching=[PlatoonView.of(item, now, names) for item in status.platoons],
         )
+
+
+class SettingsView(BaseModel):
+    """The current settings."""
+
+    speed: float
+    smart_lights: bool
+    green_wave: bool
+
+    @classmethod
+    def of(cls, settings: LiveSettings) -> Self:
+        """Convert from the running system."""
+        return cls(
+            speed=settings.speed,
+            smart_lights=settings.smart_lights,
+            green_wave=settings.green_wave,
+        )
+
+
+class SettingsChange(BaseModel):
+    """New values. What is left out stays as it is."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    speed: Annotated[float, Field(ge=SLOWEST_SPEED, le=FASTEST_SPEED)] | None = None
+    smart_lights: bool | None = None
+    green_wave: bool | None = None
+
+
+class QueueChange(BaseModel):
+    """Vehicles to add to a queue, or to remove from it if negative."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    change: Annotated[int, Field(ge=-LARGEST_QUEUE_CHANGE, le=LARGEST_QUEUE_CHANGE)]
+
+
+class QueueChangeResponse(BaseModel):
+    """The change that was possible."""
+
+    changed: int
 
 
 class StatusResponse(BaseModel):
     """Everything the dashboard shows."""
 
+    real_now: AwareDatetime
     now: AwareDatetime
-    speed: float
-    """How many times faster than real time the system runs."""
+    """The simulated time, to which all other times refer."""
+    settings: SettingsView
     junctions: list[JunctionView]
 
     @classmethod
-    def of(cls, statuses: list[JunctionStatus], now: datetime, speed: float) -> Self:
+    def of(
+        cls,
+        statuses: list[JunctionStatus],
+        *,
+        real_now: datetime,
+        now: datetime,
+        settings: LiveSettings,
+    ) -> Self:
         """Convert from the domain."""
-        return cls(now=now, speed=speed, junctions=[JunctionView.of(item) for item in statuses])
+        names = {item.junction.junction_id: item.junction.name for item in statuses}
+        return cls(
+            real_now=real_now,
+            now=now,
+            settings=SettingsView.of(settings),
+            junctions=[JunctionView.of(item, now, names) for item in statuses],
+        )
 
 
 class HealthResponse(BaseModel):

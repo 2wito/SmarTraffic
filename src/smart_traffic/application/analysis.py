@@ -2,13 +2,14 @@
 
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from smart_traffic.application.alerting import AlertMonitor
 from smart_traffic.application.ports import (
     Clock,
     CongestionRepository,
+    GreenPeriodRepository,
     JunctionRepository,
     SensorEventRepository,
 )
@@ -17,7 +18,7 @@ from smart_traffic.domain.congestion_model import CongestionModel
 from smart_traffic.domain.identifiers import JunctionId, MovementId
 from smart_traffic.domain.junction import Junction
 from smart_traffic.domain.sensor_event import SensorEvent, SensorEventType
-from smart_traffic.domain.vehicle_queue import VehicleQueue
+from smart_traffic.domain.vehicle_queue import QueueRules, VehicleQueue
 
 ONE_MINUTE = timedelta(minutes=1)
 
@@ -28,23 +29,23 @@ class AnalysisPolicy:
 
     Attributes:
         flow_window: Period over which the arrival rate is averaged.
-        forget_after: Longest believable wait. An older vehicle is assumed to
-            have left without being detected. It must be well above the limit of
-            the alerts, or a blocked road would look empty.
+        queue_rules: How to correct the queues for vehicles that sensors missed. The
+            longest believable wait must be well above the limit of the alerts, or a
+            blocked road would look empty.
         settling_time: Age at which no more late events are expected. It must be
             longer than the ``max_delay`` allowed by the ingestion.
         startup_history: How far back to read events when the service starts.
     """
 
     flow_window: timedelta = timedelta(minutes=2)
-    forget_after: timedelta = timedelta(hours=1)
+    queue_rules: QueueRules = field(default_factory=QueueRules)
     settling_time: timedelta = timedelta(seconds=70)
     startup_history: timedelta = timedelta(hours=2)
 
     def __post_init__(self) -> None:
-        if min(self.flow_window, self.forget_after, self.settling_time) <= timedelta(0):
+        if min(self.flow_window, self.settling_time) <= timedelta(0):
             raise ValueError("analysis windows must be positive")
-        if self.startup_history < max(self.settling_time, self.forget_after):
+        if self.startup_history < max(self.settling_time, self.queue_rules.forget_after):
             raise ValueError("startup_history must cover settling_time and forget_after")
 
 
@@ -71,6 +72,7 @@ class AnalysisService:
         junctions: JunctionRepository,
         events: SensorEventRepository,
         congestion: CongestionRepository,
+        greens: GreenPeriodRepository,
         *,
         alert_monitor: AlertMonitor,
         clock: Clock,
@@ -80,6 +82,7 @@ class AnalysisService:
         self._junctions = junctions
         self._events = events
         self._congestion = congestion
+        self._greens = greens
         self._alert_monitor = alert_monitor
         self._clock = clock
         self._model = model
@@ -98,7 +101,7 @@ class AnalysisService:
     def _analyze(self, junction: Junction) -> JunctionCongestion:
         now = self._clock.now()
         checkpoint = self._advance_checkpoint(junction, now)
-        queues = self._replay(junction.junction_id, checkpoint, now)
+        queues = self._replay(junction, checkpoint, now)
         measurements = self._measure(junction.junction_id, queues, now)
         result = self._model.assess(junction, measurements, now)
         self._congestion.add(result)
@@ -128,17 +131,24 @@ class AnalysisService:
             )
         settled_at = now - self._policy.settling_time
         if settled_at > checkpoint.taken_at:
-            queues = self._replay(junction.junction_id, checkpoint, settled_at)
+            queues = self._replay(junction, checkpoint, settled_at)
             checkpoint = _Checkpoint(settled_at, queues)
         self._checkpoints[junction.junction_id] = checkpoint
         return checkpoint
 
     def _replay(
-        self, junction_id: JunctionId, checkpoint: _Checkpoint, until: datetime
+        self, junction: Junction, checkpoint: _Checkpoint, until: datetime
     ) -> dict[MovementId, VehicleQueue]:
-        events = _by_movement(self._events.list_between(junction_id, checkpoint.taken_at, until))
+        start, junction_id = checkpoint.taken_at, junction.junction_id
+        events = _by_movement(self._events.list_between(junction_id, start, until))
+        greens: defaultdict[MovementId, list[tuple[datetime, datetime]]] = defaultdict(list)
+        # A light that ended just before the checkpoint cannot matter any more.
+        for green in self._greens.list_between(junction_id, start, until):
+            for movement_id in junction.get_phase(green.phase_id).movement_ids:
+                greens[movement_id].append((green.started_at, green.ends_at))
+        rules = self._policy.queue_rules
         return {
-            movement_id: queue.replay(events[movement_id], until, self._policy.forget_after)
+            movement_id: queue.replay(events[movement_id], until, rules, greens[movement_id])
             for movement_id, queue in checkpoint.queues.items()
         }
 
