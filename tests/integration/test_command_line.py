@@ -11,6 +11,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from smart_traffic.__main__ import main
+from smart_traffic.comparison import Lights
 from smart_traffic.infrastructure.clock import TimeReading, read_monotonic_ns
 from smart_traffic.infrastructure.sqlite.connection import open_connection
 from smart_traffic.infrastructure.sqlite.time_conversion import from_microseconds
@@ -119,23 +120,58 @@ def test_serve_shows_the_city_only_to_this_computer(monkeypatch: pytest.MonkeyPa
     served: dict[str, Any] = {}
 
     def visit(app: FastAPI, **options: object) -> None:
-        with TestClient(app) as client:
+        with TestClient(app, base_url="http://127.0.0.1") as client:
             served.update(options, status=client.get("/api/status").json())
 
     monkeypatch.setattr(uvicorn, "run", visit)
 
-    assert main(["serve", "--port", "8123", "--speed", "2"], InternetTime()) == 0
+    assert (
+        main(
+            ["serve", "--port", "8123", "--speed", "2", "--fixed-lights", "--no-green-wave"],
+            InternetTime(),
+        )
+        == 0
+    )
     assert (served["host"], served["port"]) == ("127.0.0.1", 8123)
-    assert served["status"]["speed"] == 2
+    assert served["status"]["settings"] == {
+        "speed": 2,
+        "smart_lights": False,
+        "green_wave": False,
+    }
     assert len(served["status"]["junctions"]) == 3
 
 
 @pytest.mark.parametrize(
     "arguments",
-    [["--port", "0"], ["--port", "65536"], ["--port", "x"], ["--speed", "0.5"], ["--speed", "101"]],
+    [
+        ["--port", "0"],
+        ["--port", "65536"],
+        ["--port", "x"],
+        ["--speed", "0.5"],
+        ["--speed", "10.5"],
+    ],
 )
 def test_impossible_server_options_are_rejected(arguments: list[str]) -> None:
     with pytest.raises(SystemExit) as caught:
         main(["serve", *arguments], Offline())
+
+    assert caught.value.code == 2
+
+
+def test_comparison_shows_every_kind_of_lights(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["compare", "--minutes", "5", "--runs", "1"], Offline()) == 0
+
+    output = capsys.readouterr().out
+    for place in ("all", "center", "station", "park"):
+        for lights in ("fixed, equal", "fixed, planned", "smart", r"smart \+ wave"):
+            assert re.search(rf"^{place} +{lights} +[\d.]+s +\d+s +\d+$", output, re.MULTILINE)
+    shares = re.findall(r"^(?:fixed, \w+|smart|smart \+ wave) +\d+% +[\d.]+s$", output, re.M)
+    assert len(shares) == len(Lights)
+
+
+@pytest.mark.parametrize("runs", ["0", "-1", "101", "2.5"])
+def test_impossible_number_of_runs_is_rejected(runs: str) -> None:
+    with pytest.raises(SystemExit) as caught:
+        main(["compare", "--runs", runs], Offline())
 
     assert caught.value.code == 2

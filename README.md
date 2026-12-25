@@ -1,174 +1,242 @@
-# Smart Traffic
+<div dir="rtl">
 
-Scores the congestion of signalised junctions from 1 to 10 using sensor events,
-and adapts the green time of each movement without starving the quiet ones.
+# רמזור חכם · Smart Traffic
 
-**Status:** stage 5 of 7. A dashboard shows simulated junctions, their scores and
-alerts live. The lights still use fixed times.
+מערכת שמקבלת אירועים מחיישנים בצמתים, נותנת לכל צומת ציון עומס מ־1 עד 10, ומווסתת את הרמזורים לפי העומס בלי להרעיב אף כיוון.
 
-## Setup (Windows, Python 3.12 or later)
+[English version](README.en.md)
+
+![הדשבורד עם רמזור חכם, גל ירוק והתראה על חשד לתאונה](docs/dashboard.png)
+
+- **רואים:** כל צומת מלמעלה, עם הרכבים שממתינים, הרמזורים, הציון וההתראות.
+- **מווסתים:** זמן ירוק לפי העומס, גל ירוק בין הצמתים ועדיפות לרכב חירום.
+- **מזהים:** כביש שאף רכב לא זז בו, שיכול להעיד על תאונה.
+- **משחקים:** מדליקים ומכבים את הרמזור החכם, משנים מהירות ומוסיפים רכבים תוך כדי ריצה.
+
+אין כאן חיישנים אמיתיים. סימולטור מייצר את האירועים ומגיב לרמזורים, וכך אפשר למדוד את ההשפעה של כל שינוי.
+
+## ביצועים
+
+אותה תנועה בדיוק, עם ארבעה סוגי רמזורים, ב־5 סימולציות של שעה בכל סוג:
+
+| רמזור | המתנה ממוצעת | ההמתנה הארוכה ביותר | רכבים שלא מצאו מקום בתור |
+|---|---|---|---|
+| קבוע, זמן שווה לכולם | 64.7 שניות | 218 שניות | 361 |
+| קבוע, מתוכנן היטב | 33.2 שניות | 193 שניות | 40 |
+| חכם | 25.2 שניות | 164 שניות | 16 |
+| **חכם עם גל ירוק** | **24.8 שניות** | 179 שניות | 18 |
+
+**ההשוואה ההוגנת היא מול הרמזור המתוכנן:** שיפור של **25%** בהמתנה הממוצעת. מול חלוקה שווה, שאף מהנדס לא היה משאיר בכביש כזה, השיפור הוא 62%.
+
+"מתוכנן היטב" הוא התוכנית הטובה ביותר מבין 12 שניסיתי על אותה תנועה: יותר זמן לכביש הראשי, והפרשי התחלה שמתאימים לזמן הנסיעה בין הצמתים.
+
+### לפי צומת
+
+המתנה ממוצעת בשניות:
+
+| צומת | קבוע שווה | קבוע מתוכנן | חכם | חכם עם גל ירוק |
+|---|---|---|---|---|
+| המרכז | 72.0 | 42.2 | 27.4 | 27.6 |
+| התחנה | 63.8 | 30.2 | 25.2 | 24.8 |
+| הפארק | 55.5 | 24.5 | 22.3 | 21.1 |
+
+### מה הגל הירוק נותן
+
+רכבים בכביש הראשי, אחרי הצומת הראשון:
+
+| רמזור | נאלצו לעצור | המתנה ממוצעת |
+|---|---|---|
+| קבוע, זמן שווה לכולם | 100% | 86.0 שניות |
+| קבוע, מתוכנן היטב | 39% | 17.9 שניות |
+| חכם | 72% | 17.4 שניות |
+| **חכם עם גל ירוק** | **38%** | **8.6 שניות** |
+
+הגל הירוק כמעט לא משנה את הממוצע הכללי, אבל חוצה את מספר העצירות בכביש הראשי ואת ההמתנה בו. המחיר: ההמתנה הארוכה ביותר עלתה מ־164 ל־179 שניות.
+
+לשחזור:
+
+</div>
+
+```powershell
+.venv\Scripts\python -m smart_traffic compare
+```
+
+<div dir="rtl">
+
+## איך זה היה עובד בעולם האמיתי
+
+המספרים למעלה הם של הסימולטור, לא של כביש. כך נראות מערכות דומות שנמדדו בשטח:
+
+| מקור | מה נמדד |
+|---|---|
+| [רשות הכבישים הפדרלית בארה"ב](https://www.fhwa.dot.gov/everydaycounts/technology/adsc) | שיפור של יותר מ־10% בזמן הנסיעה בממוצע, ו־50% או יותר במקומות עם תזמון מיושן במיוחד |
+| [פיילוט Surtrac בפיטסבורג, 9 צמתים](https://www.cmu.edu/piper/news/archives/2012/october/smart-signals.html) | 40% פחות המתנה, כמעט 26% פחות זמן נסיעה, ו־21% פחות פליטות (לפי תחזית) |
+
+**ההערכה שלי:** בכביש שהרמזורים בו כבר מתוכננים היטב, הגיוני לצפות ל־10% עד 25% פחות המתנה. בכביש עם תזמון ישן, ליותר. זו הערכה שנשענת על המקורות ועל המדידה מול הרמזור המתוכנן, ולא הבטחה.
+
+### מה יקטין את השיפור
+
+- **חיישנים שמפספסים רכבים.** בדקתי את זה בניסוי חד־פעמי, שבו חלק מהאירועים הלכו לאיבוד באקראי:
+
+  | אירועים שאבדו | המתנה ממוצעת | התראות שווא לצומת בשעה |
+  |---|---|---|
+  | 0% | 25.0 שניות | 0 |
+  | 2% | 27.1 שניות | 4 |
+  | 5% | 27.2 שניות | 7 |
+  | 10% | 29.5 שניות | 15 |
+  | 20% | 30.2 שניות | 21 |
+
+  **הוויסות עמיד:** גם כשחמישית מהאירועים אובדים הוא עדיף על הרמזור המתוכנן (33.0 שניות באותה תנועה). **ההתראות לא עמידות:** בכביש אמיתי צריך קודם לתקן את ספירת התור, למשל עם מצלמה או חיישן שמזהה נתיב ריק.
+- **הולכי רגל.** 10 שניות מינימום לא בהכרח מספיקות לחצייה, וזמן חצייה ארוך יותר משאיר פחות זמן לחלוקה.
+- **נהגים אמיתיים.** בסימולטור כולם מתחילים לנסוע מיד, ואין משאיות, חניה כפולה או צומת שנחסם.
+
+### מה חסר לפני שמפעילים בכביש
+
+- זמני צהוב, אדום ומינימום שקבע מהנדס תנועה, לפי התקן המקומי.
+- בקר רמזורים מאושר עם מנגנון חומרה שמונע ירוק מתנגש. התוכנה כאן יכולה להמליץ לו, לא להחליף אותו.
+- הרצה "בצל" על נתונים אמיתיים, בלי שליטה ברמזור, ואז פיילוט מדוד של לפני ואחרי.
+- התחברות, הרשאות, הצפנה, גיבוי וניטור.
+
+## התקנה והפעלה
+
+ב־Windows, עם Python 3.12 ומעלה:
+
+</div>
 
 ```powershell
 py -m venv .venv
 .venv\Scripts\python -m pip install -e ".[dev]"
+.venv\Scripts\python -m smart_traffic serve --accident --emergency
 ```
 
-The commands call the environment's Python directly, so there is no need to
-activate it or to change the PowerShell execution policy.
+<div dir="rtl">
 
-## Dashboard
+פותחים את <http://127.0.0.1:8000>. התראת התאונה מופיעה אחרי 40 עד 50 שניות. עצירה עם Ctrl+C.
 
-```powershell
-.venv\Scripts\python -m smart_traffic serve --accident
-```
+### מה אפשר לעשות בדשבורד
 
-Open <http://127.0.0.1:8000>. With the default speed of 10, the accident alert
-appears after about 40 seconds. Ctrl+C stops the server.
-
-| Option | Meaning | Default |
-|---|---|---|
-| `--speed` | 1 is real time, up to 100 | 10 |
-| `--port` | Port on this computer | 8000 |
-| `--seed`, `--accident` | As in the simulation below | 1, off |
-
-Only this computer can connect, because there is no login. Every run starts a new
-city, and its data is deleted when the server stops.
-
-| Address | Returns |
+| פקד | מה הוא עושה |
 |---|---|
-| `/api/status` | Junctions, scores, queues and active alerts |
-| `/api/health` | 200 while measurements continue, 503 after a failure |
+| **רמזור חכם** | מעבר בין ויסות לפי עומס לזמנים קבועים, מהמחזור הבא |
+| **גל ירוק** | תיאום בין הצמתים. פעיל רק עם רמזור חכם |
+| **מהירות** | מזמן אמת ועד פי 10 |
+| **שינוי תור** | הוספה והורדה של רכבים. לחיצה על נתיב במפה בוחרת אותו |
 
-## Simulation in the terminal
+השעון הגדול הוא הזמן האמיתי ב־UTC. מתחתיו שעון הסימולציה, שמקדים אותו כשהמהירות גבוהה מ־1.
 
-```powershell
-.venv\Scripts\python -m smart_traffic simulate --accident
+כך נראה אותו כביש מעט אחרי שמכבים את הרמזור החכם:
+
+![הדשבורד עם זמנים קבועים ותורים ארוכים](docs/dashboard-fixed-lights.png)
+
+ובטלפון, במצב כהה:
+
+<img src="docs/dashboard-phone.png" alt="הדשבורד בטלפון" width="300">
+
+### פקודות נוספות
+
+| פקודה | מה היא עושה |
+|---|---|
+| `serve` | הדשבורד |
+| `simulate` | סימולציה בטרמינל |
+| `compare` | השוואה בין סוגי הרמזורים |
+| `check-clock` | השוואת שעון המחשב לזמן באינטרנט |
+
+כל פקודה מסבירה את עצמה עם `--help`.
+
+## ארכיטקטורה
+
+</div>
+
+```mermaid
+flowchart LR
+    sim[סימולטור חיישנים] -->|אירועים| ing[קליטה]
+    ing --> db[(SQLite)]
+    db --> ana[ניתוח וציון]
+    ana -->|ציונים והתראות| db
+    db --> ctl[ויסות וגל ירוק]
+    ctl -->|אורות ירוקים| db
+    ctl -->|רמזורים| sim
+    db --> api[API ודשבורד]
 ```
 
-This runs 20 simulated minutes in about 20 seconds: three junctions, a rush hour
-with its peak in the middle, and a road that is blocked from minute 3 to minute 12.
+<div dir="rtl">
 
-| Option | Meaning | Default |
+הקליטה, הניתוח והוויסות מדברים ביניהם רק דרך מסד הנתונים. היום הם רצים בתהליך אחד, וכל אחד מהם יכול להפוך לשירות נפרד.
+
+הקוד בנוי בשכבות (Ports & Adapters). הלוגיקה לא יודעת שיש SQLite או דפדפן, ובדיקה אוטומטית נכשלת אם שכבה מייבאת משהו שאסור לה.
+
+| שכבה | תפקיד | מותר לה להכיר |
 |---|---|---|
-| `--minutes` | Simulated minutes, 1 to 1440 | 20 |
-| `--speed` | How many times faster than real time | 60 |
-| `--seed` | The same number gives the same vehicles | 1 |
-| `--accident` | Block the road from the east in `park` | Off |
-| `--database` | Keep the data in a new file | Temporary |
+| `domain` | ישויות וחוקים | רק את הספרייה הסטנדרטית |
+| `application` | קליטה, ניתוח, ויסות, תחזית | `domain` |
+| `infrastructure` | SQLite, שעון, זמן מהאינטרנט | `application`, `domain` |
+| `api` | API ודשבורד | `application`, `domain`, FastAPI |
+| `simulator` | רכבים, כבישים ותאונות | `application`, `domain` |
 
-`python -m smart_traffic check-clock` compares the computer with internet time.
+### איך מחושב הציון
 
-## Checks
+לכל נתיב שלושה מדדים בין 0 ל־1: **תור** (50%), **המתנה** (30%) ו**קצב הגעה** (20%). הציון הוא 1 ועוד 9 כפול הסכום. ציון הצומת הוא 70% מהנתיב העמוס ביותר ועוד 30% מהממוצע.
+
+### איך מחליט הרמזור
+
+1. מדלגים על כיוון שאף אחד לא מחכה בו.
+2. כל השאר מקבלים לפחות 10 שניות ירוק. **זה מה שמונע הרעבה.**
+3. היתרה מתחלקת לפי העומס, אבל לא יותר ממה שהתור צריך.
+4. **גל ירוק:** רכב שיוצא מצומת צפוי להגיע לבא אחריו אחרי 30 או 40 שניות. הרמזור שם מקדים, דוחה או מאריך את הירוק כדי לקלוט את הקבוצה, בלי להאריך את המחזור על חשבון האחרים.
+
+רכיב בטיחות נפרד מסרב להדליק ירוק לפני שהצהוב והאדום־לכולם הסתיימו, לא משנה מה האלגוריתם מבקש.
+
+### מבנה הפרויקט
+
+</div>
+
+```text
+src/smart_traffic/
+├── domain/            entities and rules: junction, signal, queue, score, alert, road
+├── application/       ingestion, analysis, alerting, control, forecast, overview, ports
+├── infrastructure/    clock, internet time, sqlite/
+├── api/               web API, static/ holds the dashboard
+├── simulator/         vehicles, demand, scenario, runner
+├── bootstrap.py       connects the layers
+├── city.py            the example city, ready to run
+├── live.py            keeps the city running for the dashboard
+├── comparison.py      measures the kinds of lights
+└── __main__.py        command line
+tests/
+├── unit/              one part at a time, without a database
+├── integration/       SQLite, internet time, threads, command line
+├── scenarios/         the whole city, second by second
+├── ui/                use cases in a real browser
+└── architecture/      rules about imports
+```
+
+<div dir="rtl">
+
+פירוט מלא, כולל החלטות ומגבלות: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (באנגלית).
+
+## בדיקות
+
+</div>
 
 ```powershell
 .venv\Scripts\python -m pytest --cov
 .venv\Scripts\python -m mypy
 .venv\Scripts\python -m ruff check .
-.venv\Scripts\python -m ruff format --check .
 ```
 
-## Layers
+<div dir="rtl">
 
-| Package | Responsibility | May import |
-|---|---|---|
-| `domain` | Entities and rules | Standard library only |
-| `application` | Use cases and ports | `domain` |
-| `infrastructure` | SQLite, clock, settings | `application`, `domain` |
-| `api` | HTTP API and dashboard | `application`, `domain`, FastAPI |
-| `simulator` | Simulated sensors | `application`, `domain` |
+- **576 בדיקות**, כיסוי קוד של 99%.
+- **בטיחות:** מעקב אחרי כל רמזור, שנייה אחר שנייה, במשך 20 דקות עם תאונה ורכבי חירום. אף פעם אין ירוק מתנגש.
+- **דיוק:** התור שהמערכת מחשבת זהה לתור האמיתי בסימולטור, כל עוד החיישנים לא מפספסים.
+- **ממשק:** תרחישי שימוש בדפדפן אמיתי: כיבוי והדלקה, שינוי מהירות, הוספת רכבים, תאונה, ניתוק מהשרת, מקלדת ומסכים מ־320 עד 1920 פיקסלים. הבדיקות משתמשות ב־Chrome או ב־Edge שמותקן במחשב.
+- **שבירה מכוונת:** עשרות חוקים נשברו בכוונה, אחד בכל פעם, כדי לוודא שהבדיקות שמות לב.
 
-`bootstrap.py` connects the layers, `live.py` runs the city in the background and
-`__main__.py` is the command line.
-`tests/architecture` enforces the rules, except for `infrastructure`.
+## מגבלות ידועות
 
-## Rules the domain guarantees
+- הצמתים והכבישים מוגדרים בקוד (`simulator/scenario.py`), בלי מסך הגדרה.
+- הסימולטור לא מייצר הולכי רגל, למרות שהרמזור יודע לטפל בבקשה שלהם.
+- הדשבורד פתוח רק למחשב המקומי, כי אין בו התחברות.
+- כל הפעלה של הדשבורד מתחילה עיר חדשה, והנתונים נמחקים בעצירה.
 
-- A left turn is a movement of its own, with its own sensors, queue, score and
-  green light. Right turns share the lanes going straight.
-- Every movement is served by at least one phase.
-- No phase gives green to crossing roads, or to a left turn together with oncoming
-  traffic going straight. Opposite left turns may share a green.
-- The cycle always has room for the minimum green of every phase.
-- A signal plan always keeps the limits of its junction and fills the cycle exactly.
-- Yellow lasts at least 3 seconds and all-red at least 1 second. These are
-  defaults for a simulation, not a traffic-engineering standard.
-- Sensor times must carry a time zone and are stored in UTC.
-
-## Sensor events
-
-`IngestionService.ingest` returns what happened to each event:
-
-| Result | Meaning | Stored |
-|---|---|---|
-| `accepted` | New event from a known sensor | Yes |
-| `duplicate` | Same junction and event id as before; the first version wins | No |
-| `unknown_junction`, `unknown_movement` | The sensor is not configured | No |
-| `from_the_future` | More than 2 seconds ahead of the system clock | No |
-| `too_late` | More than 60 seconds old | No |
-
-The time limits are defaults of `IngestionPolicy`.
-
-## Congestion score
-
-`AnalysisService` measures every movement and combines three ratios, each capped
-at 1:
-
-| Ratio | Weight | Calculation |
-|---|---|---|
-| Queue | 50% | Waiting vehicles / queue capacity |
-| Wait | 30% | Longest wait / 120 seconds |
-| Flow | 20% | Arrivals per minute over 2 minutes / highest expected rate |
-
-`load = 0.5 * queue + 0.3 * wait + 0.2 * flow` and `score = 1 + 9 * load`.
-The load of the junction is 70% of its busiest movement plus 30% of the average.
-The weights are starting points in `CongestionModel`, not calibrated values.
-
-The queue is derived from arrivals and departures, so missed detections matter:
-
-- A departure from an empty queue is ignored.
-- A vehicle that waited over an hour is assumed to have left undetected.
-- A missed departure on a busy movement keeps the queue one vehicle too long.
-- After a restart, two hours of events are read back. A queue that never emptied
-  during that time may be underestimated.
-
-Pedestrian and emergency events are stored but do not affect the score. They will
-be handled by the signal control.
-
-## Alerts
-
-Every analysis also looks for waits that a red light cannot explain. The limit is
-5 minutes or two full signal cycles, whichever is longer.
-
-| Alert | Raised when | Closed when |
-|---|---|---|
-| `possible_incident` | Vehicles wait and none has left for the whole limit | A vehicle leaves |
-| `long_wait` | Vehicles leave, but the first one has waited beyond the limit | The wait drops below 80% of the limit |
-
-A possible incident can be an accident, a stuck vehicle or a broken sensor; the
-sensor events cannot tell them apart. A movement has at most one active alert, and
-closed alerts are kept as history.
-
-## Time
-
-`ReliableClock` reads the computer's clock once, on start, and then advances with a
-hardware counter that nobody can set. Changing the clock, the time zone or summer
-time while the system runs has no effect.
-
-`NtpTimeSource` corrects a wrong start and slow drift. It asks three independent
-servers and accepts the time only if a majority agree within half a second. Without
-internet the clock continues on its own, starting from the computer's clock.
-
-Durations of the signals are exact and may have a fraction of a second.
-
-## Invalid input
-
-Entities check the type and range of every value when they are created, so an
-impossible value raises `InvalidValueError` instead of spreading. This includes
-negative, non-finite and unrealistically large numbers, a fraction of a vehicle,
-times without a zone, and text that is empty, too long or contains control characters.
-
-## Database
-
-Schema changes are appended to `MIGRATIONS` in `infrastructure/sqlite/schema.py`,
-and the version is kept in SQLite's `user_version`. Event times are stored as
-whole microseconds since 1970 in UTC.
+</div>

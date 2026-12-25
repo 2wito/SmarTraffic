@@ -1,56 +1,84 @@
 """A city that keeps running in the background while others look at it."""
 
 import logging
+import sqlite3
 import threading
 from contextlib import AbstractContextManager, closing
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 from types import TracebackType
 from typing import Final, Self
 
-from smart_traffic.application.overview import JunctionStatus, OverviewService
+from smart_traffic.api.system import LiveSettings
+from smart_traffic.application.control import ControlPolicy
+from smart_traffic.application.overview import JunctionStatus
 from smart_traffic.application.ports import Clock
-from smart_traffic.bootstrap import Application, build_application
-from smart_traffic.infrastructure.sqlite.alert_repository import SqliteAlertRepository
-from smart_traffic.infrastructure.sqlite.congestion_repository import SqliteCongestionRepository
+from smart_traffic.bootstrap import build_application, build_control, build_overview
+from smart_traffic.domain.identifiers import JunctionId, MovementId
 from smart_traffic.infrastructure.sqlite.connection import open_connection, read_snapshot
-from smart_traffic.infrastructure.sqlite.junction_repository import SqliteJunctionRepository
 from smart_traffic.simulator.clock import SimulatedClock
 from smart_traffic.simulator.runner import SimulationRunner
-from smart_traffic.simulator.scenario import EXAMPLE_ACCIDENT, example_city
-from smart_traffic.simulator.simulation import STEP, TrafficSimulation
+from smart_traffic.simulator.scenario import (
+    ScenarioOptions,
+    example_city,
+    example_roads,
+    simulate_example_city,
+)
+from smart_traffic.simulator.simulation import STEP
 
 logger = logging.getLogger(__name__)
 
-LONGEST_PAUSE_SECONDS: Final = 0.5
+LONGEST_PAUSE_SECONDS: Final = 0.1
+
+
+@dataclass(frozen=True, slots=True)
+class _Pace:
+    """A moment at which real and simulated time are known, and the speed since then."""
+
+    real: datetime
+    simulated: datetime
+    speed: float
+
+    def simulated_at(self, real: datetime) -> datetime:
+        return self.simulated + (real - self.real) * self.speed
 
 
 class LiveCity(AbstractContextManager["LiveCity"]):
     """Simulates the example city for as long as the block runs.
 
-    One background thread writes. Readers open their own connections, so they can
-    be called from any thread.
+    One background thread writes to the database. Readers open their own connections.
+    Everything else that threads share is protected by one lock, which the background
+    thread holds only while it simulates a single second.
     """
 
     def __init__(
-        self, database: Path, real_clock: Clock, *, speed: float, seed: int, accident: bool
+        self,
+        database: Path,
+        real_clock: Clock,
+        *,
+        settings: LiveSettings,
+        scenario: ScenarioOptions,
     ) -> None:
-        self.speed = speed
         self._database = database
         self._real_clock = real_clock
-        self._started_at = real_clock.now()
-        self.clock = SimulatedClock(self._started_at)
-        self._simulation = TrafficSimulation(
-            example_city(), self._started_at, seed, [EXAMPLE_ACCIDENT] if accident else []
-        )
+        self._lock = threading.Lock()
+        self._settings = settings
+        started_at = real_clock.now()
+        self._pace = _Pace(started_at, started_at, settings.speed)
+        self._clock = SimulatedClock(started_at)
+        self._simulation = simulate_example_city(started_at, scenario)
+        self._queue_changed = False
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, name="live-city", daemon=True)
 
     def __enter__(self) -> Self:
         with closing(open_connection(self._database)) as connection:
-            application = build_application(connection, self.clock)
+            application = build_application(connection, self._clock)
             for simulated in example_city():
                 application.junctions.add(simulated.junction)
+            for road in example_roads():
+                application.roads.add(road)
         self._thread.start()
         return self
 
@@ -63,6 +91,14 @@ class LiveCity(AbstractContextManager["LiveCity"]):
         self._stop.set()
         self._thread.join()
 
+    def real_now(self) -> datetime:
+        """Return the real time."""
+        return self._real_clock.now()
+
+    def simulated_now(self) -> datetime:
+        """Return the time in the simulation."""
+        return self._clock.now()
+
     def is_running(self) -> bool:
         """Return whether the city still moves."""
         return self._thread.is_alive()
@@ -70,35 +106,55 @@ class LiveCity(AbstractContextManager["LiveCity"]):
     def read_overview(self) -> list[JunctionStatus]:
         """Return the state of all junctions at one consistent moment."""
         with closing(open_connection(self._database)) as connection, read_snapshot(connection):
-            return OverviewService(
-                SqliteJunctionRepository(connection),
-                SqliteCongestionRepository(connection),
-                SqliteAlertRepository(connection),
-            ).get()
+            return build_overview(connection, self._clock).get()
+
+    def get_settings(self) -> LiveSettings:
+        """Return the current settings."""
+        with self._lock:
+            return self._settings
+
+    def change_settings(self, settings: LiveSettings) -> None:
+        """Replace the settings. The simulated time continues without a jump."""
+        with self._lock:
+            now = self._real_clock.now()
+            self._pace = _Pace(now, self._pace.simulated_at(now), settings.speed)
+            self._settings = settings
+
+    def change_queue(self, junction_id: JunctionId, movement_id: MovementId, change: int) -> int:
+        """Add or remove waiting vehicles and return the change that was possible."""
+        with self._lock:
+            changed = self._simulation.change_queue(junction_id, movement_id, change)
+            self._queue_changed = self._queue_changed or changed != 0
+            return changed
 
     def _run(self) -> None:
         try:
             with closing(open_connection(self._database)) as connection:
-                self._advance_until_stopped(build_application(connection, self.clock))
+                self._advance_until_stopped(connection)
         except Exception:
             # The thread ends here, and the health check reports it.
             logger.exception("the simulation stopped because of an error")
 
-    def _advance_until_stopped(self, application: Application) -> None:
+    def _advance_until_stopped(self, connection: sqlite3.Connection) -> None:
+        application = build_application(connection, self._clock)
+        control = build_control(connection, self._clock, _control_policy(self._settings))
         runner = SimulationRunner(
-            self._simulation, self.clock, application.ingestion, application.analysis
+            self._simulation, self._clock, application.ingestion, application.analysis, control
         )
         while not self._stop.is_set():
-            ahead = self._simulation.now + STEP - self._due_time()
-            if ahead <= timedelta(0):
-                runner.step()
-            else:
-                pause = ahead.total_seconds() / self.speed
-                self._stop.wait(min(pause, LONGEST_PAUSE_SECONDS))
+            with self._lock:
+                # Derived from the real clock every time, so that delays never add up.
+                due = self._pace.simulated_at(self._real_clock.now())
+                ahead = self._simulation.now + STEP - due
+                speed = self._pace.speed
+                if ahead <= timedelta(0):
+                    control.policy = _control_policy(self._settings)
+                    # A person who changed a queue wants to see the effect at once.
+                    runner.step(analyze_now=self._queue_changed)
+                    self._queue_changed = False
+            if ahead > timedelta(0):
+                self._stop.wait(min(ahead.total_seconds() / speed, LONGEST_PAUSE_SECONDS))
 
-    def _due_time(self) -> datetime:
-        """Return where the simulated time should be by now.
 
-        Derived from the real clock every time, so that delays never accumulate.
-        """
-        return self._started_at + (self._real_clock.now() - self._started_at) * self.speed
+def _control_policy(settings: LiveSettings) -> ControlPolicy:
+    return ControlPolicy(is_adaptive=settings.smart_lights, has_green_wave=settings.green_wave)

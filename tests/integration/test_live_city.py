@@ -8,12 +8,16 @@ from pathlib import Path
 import pytest
 from tests.fakes import FakeClock
 
+from smart_traffic.api.system import LiveSettings
 from smart_traffic.domain.alert import Alert, AlertKind
+from smart_traffic.domain.identifiers import JunctionId, MovementId
 from smart_traffic.domain.junction import Junction
+from smart_traffic.domain.junction_signal import SignalMode
 from smart_traffic.infrastructure.sqlite.alert_repository import SqliteAlertRepository
 from smart_traffic.infrastructure.sqlite.connection import open_connection
 from smart_traffic.infrastructure.sqlite.junction_repository import SqliteJunctionRepository
 from smart_traffic.live import LiveCity
+from smart_traffic.simulator.scenario import ScenarioOptions
 from smart_traffic.simulator.simulation import TrafficSimulation
 
 START = datetime(2026, 1, 1, 12, tzinfo=UTC)
@@ -33,24 +37,29 @@ def real_clock() -> FakeClock:
 
 @pytest.fixture
 def city(tmp_path: Path, real_clock: FakeClock) -> LiveCity:
-    return LiveCity(tmp_path / "live.db", real_clock, speed=10, seed=1, accident=False)
+    return LiveCity(
+        tmp_path / "live.db",
+        real_clock,
+        settings=LiveSettings(speed=10),
+        scenario=ScenarioOptions(),
+    )
 
 
 def test_junctions_are_visible_before_the_first_analysis(city: LiveCity) -> None:
     with city:
         overview = city.read_overview()
 
-    assert [status.junction.junction_id for status in overview] == ["center", "park", "station"]
+    assert [status.junction.junction_id for status in overview] == ["center", "station", "park"]
     assert all(status.congestion is None for status in overview)
 
 
 def test_city_follows_the_real_clock_at_its_speed(city: LiveCity, real_clock: FakeClock) -> None:
     with city:
         real_clock.current += timedelta(seconds=6.05)
-        wait_for(lambda: city.clock.now() == START + timedelta(seconds=60))
+        wait_for(lambda: city.simulated_now() == START + timedelta(seconds=60))
         time.sleep(0.05)
 
-        assert city.clock.now() == START + timedelta(seconds=60)
+        assert city.simulated_now() == START + timedelta(seconds=60)
         for status in city.read_overview():
             assert status.congestion is not None
             assert status.congestion.measured_at == START + timedelta(seconds=60)
@@ -100,7 +109,7 @@ def test_overview_shows_one_moment_even_if_data_changes_while_it_is_read(
 def test_city_that_crashes_is_reported_as_stopped(
     city: LiveCity, real_clock: FakeClock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def crash(_: TrafficSimulation) -> None:
+    def crash(*_: object) -> None:
         raise RuntimeError("boom")
 
     with city:
@@ -117,3 +126,71 @@ def test_city_stops_when_the_block_ends(city: LiveCity) -> None:
         pass
 
     assert not city.is_running()
+
+
+def test_speed_change_does_not_make_the_time_jump(city: LiveCity, real_clock: FakeClock) -> None:
+    with city:
+        real_clock.current += timedelta(seconds=2)
+        wait_for(lambda: city.simulated_now() == START + timedelta(seconds=20))
+        city.change_settings(LiveSettings(speed=1))
+        real_clock.current += timedelta(seconds=5)
+        wait_for(lambda: city.simulated_now() == START + timedelta(seconds=25))
+        city.change_settings(LiveSettings(speed=4))
+        real_clock.current += timedelta(seconds=5)
+        wait_for(lambda: city.simulated_now() == START + timedelta(seconds=45))
+        time.sleep(0.05)
+
+        assert city.simulated_now() == START + timedelta(seconds=45)
+        assert city.real_now() == START + timedelta(seconds=12)
+
+
+def test_added_vehicles_are_measured_in_the_next_second(
+    city: LiveCity, real_clock: FakeClock
+) -> None:
+    center, left = JunctionId("center"), MovementId("east_left")
+
+    def measured() -> int | None:
+        congestion = city.read_overview()[0].congestion
+        lanes = congestion.movements if congestion else ()
+        return next((m.measurement.queue_length for m in lanes if m.movement_id == left), None)
+
+    with city:
+        assert city.change_queue(center, left, 5) == 5
+        assert city.change_queue(center, left, 5) == 3
+        real_clock.current += timedelta(seconds=0.1)
+        wait_for(lambda: measured() == 8)
+        assert city.change_queue(center, left, -20) == -8
+        real_clock.current += timedelta(seconds=0.1)
+        wait_for(lambda: measured() == 0)
+
+
+def test_lights_follow_the_smart_lights_switch(city: LiveCity, real_clock: FakeClock) -> None:
+    def modes() -> set[SignalMode]:
+        return {status.green.mode for status in city.read_overview() if status.green}
+
+    with city:
+        city.change_settings(LiveSettings(speed=10, smart_lights=False))
+        real_clock.current += timedelta(seconds=30)
+        wait_for(lambda: city.simulated_now() == START + timedelta(seconds=300))
+        assert modes() == {SignalMode.FIXED}
+
+        city.change_settings(LiveSettings(speed=10, smart_lights=True))
+        real_clock.current += timedelta(seconds=30)
+        wait_for(lambda: city.simulated_now() == START + timedelta(seconds=600))
+        assert SignalMode.FIXED not in modes()
+
+
+def test_many_people_can_change_things_at_once(city: LiveCity, real_clock: FakeClock) -> None:
+    center, left = JunctionId("center"), MovementId("east_left")
+
+    def play(number: int) -> int:
+        real_clock.current += timedelta(milliseconds=20)
+        city.change_settings(LiveSettings(speed=1 + number % 10, smart_lights=number % 2 == 0))
+        city.read_overview()
+        return city.change_queue(center, left, 1 if number % 3 else -1)
+
+    with city, ThreadPoolExecutor(max_workers=8) as pool:
+        changes = list(pool.map(play, range(200)))
+        assert city.is_running()
+
+    assert set(changes) <= {-1, 0, 1}

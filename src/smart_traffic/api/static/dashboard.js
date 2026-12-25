@@ -1,15 +1,17 @@
-import {
-  ALERT_TITLES, LEVELS, alertExplanation, duration, laneName, vehicles,
-} from "./words.js";
+import { getStatus } from "./api.js";
+import { showTimes } from "./clock.js";
 import { createMap } from "./junction-map.js";
+import { createQueueEditor } from "./queue-editor.js";
+import { listenToSettings, showSettings } from "./settings.js";
+import {
+  ALERT_TITLES, LEVELS, SIGNAL_MODES, alertExplanation, approachingText, duration, laneName,
+  roadName, vehicles,
+} from "./words.js";
 
-const POLL_MS = 1000;
-const REQUEST_TIMEOUT_MS = 5000;
+const POLL_MS = 500;
 const STALE_AFTER_MS = 30000;
 
 const page = {
-  clock: document.querySelector("#clock"),
-  speed: document.querySelector("#speed"),
   connection: document.querySelector("#connection"),
   alerts: document.querySelector("#alerts"),
   junctions: document.querySelector("#junctions"),
@@ -21,36 +23,58 @@ let lastMeasurement = { key: null, seenAt: performance.now() };
 
 function createCard(id) {
   const root = page.template.content.firstElementChild.cloneNode(true);
-  const map = createMap();
+  root.dataset.junction = id;
+  const editor = createQueueEditor(root.querySelector(".queue-editor"), id);
+  const map = createMap({ onLaneClick: (movementId) => editor.select(movementId) });
   root.querySelector(".map").append(map.element);
   page.junctions.append(root);
-  const card = { root, map };
+  const card = { root, map, editor };
   cards.set(id, card);
   return card;
 }
 
 function showJunction(junction) {
-  const { root, map } = cards.get(junction.id) ?? createCard(junction.id);
+  const { root, map, editor } = cards.get(junction.id) ?? createCard(junction.id);
   const { congestion } = junction;
+  const movements = congestion?.movements ?? [];
   const score = root.querySelector(".score");
   root.querySelector(".sign").textContent = junction.name;
   score.className = `score ${congestion?.score.level ?? ""}`;
   score.querySelector("strong").textContent = congestion?.score.value.toFixed(1) ?? "";
   score.querySelector("span").textContent = LEVELS[congestion?.score.level] ?? "ממתין למדידה";
+  const signal = root.querySelector(".signal");
+  signal.className = `signal ${junction.signal?.mode ?? ""}`;
+  signal.textContent = signalText(junction);
+  root.querySelector(".approaching").textContent = approachingText(junction.approaching);
   root.querySelector(".priority").textContent = priorityText(congestion);
-  root.querySelector("tbody").replaceChildren(...(congestion?.movements ?? []).map(laneRow));
+  root.querySelector(".queue-editor").hidden = !congestion;
+  root.querySelector("tbody").replaceChildren(...movements.map(laneRow));
 
   const blocked = junction.alerts
     .filter((alert) => alert.kind === "possible_incident")
     .map((alert) => alert.movement_id);
-  map.update(congestion?.movements ?? [], new Set(blocked), junction.name);
+  map.update({
+    movements,
+    signal: junction.signal,
+    blocked: new Set(blocked),
+    name: junction.name,
+  });
+  editor.update(junction.name, movements);
+}
+
+function signalText({ signal, congestion }) {
+  if (!signal || !congestion) return "";
+  if (signal.light !== "green") return `מתחלף. ${SIGNAL_MODES[signal.mode]}.`;
+  const going = congestion.movements.filter(({ id }) => signal.movements.includes(id));
+  return `ירוק: ${roadName(going)}, עוד ${duration(signal.seconds_left)}. `
+    + `${SIGNAL_MODES[signal.mode]}.`;
 }
 
 function priorityText(congestion) {
   if (!congestion) return "";
   const first = congestion.movements.find(({ id }) => id === congestion.first_priority);
   if (!first) return "אין רכבים שממתינים.";
-  return `ראשון בתור לאור ירוק: ${laneName(first)}. ${vehicles(first.queue_length)}, `
+  return `העמוס ביותר: ${laneName(first)}. ${vehicles(first.queue_length)}, `
     + `המתנה עד ${duration(first.longest_wait_seconds)}.`;
 }
 
@@ -119,23 +143,24 @@ function staleProblem(status) {
   return isStale ? "המדידות נעצרו. הנתונים למטה אינם עדכניים. הפעל מחדש את המערכת." : "";
 }
 
+function reportNoConnection(error) {
+  console.error(error);
+  showConnection("אין קשר עם המערכת. הנתונים למטה אינם עדכניים. בדוק שהיא עדיין פועלת.");
+}
+
 async function refresh() {
   try {
-    const response = await fetch("api/status", { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const status = await response.json();
-    page.clock.textContent = new Date(status.now).toLocaleTimeString("he-IL");
-    page.clock.dateTime = status.now;
-    page.speed.textContent = status.speed === 1
-      ? "סימולציה בזמן אמת" : `סימולציה, פי ${status.speed} מזמן אמת`;
+    const status = await getStatus();
+    showTimes(status);
+    showSettings(status.settings);
     status.junctions.forEach(showJunction);
     showAlerts(status);
     showConnection(staleProblem(status));
   } catch (error) {
-    console.error(error);
-    showConnection("אין קשר עם המערכת. הנתונים למטה אינם עדכניים. בדוק שהיא עדיין פועלת.");
+    reportNoConnection(error);
   }
   setTimeout(refresh, POLL_MS);
 }
 
+listenToSettings(reportNoConnection);
 refresh();

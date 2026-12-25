@@ -86,6 +86,15 @@ def test_range_includes_its_start_and_excludes_its_end(
     assert repository.list_between(J1, START, START) == []
 
 
+def test_events_can_be_limited_to_one_type(repository: SqliteSensorEventRepository) -> None:
+    left = replace(at("left", START), event_type=SensorEventType.VEHICLE_DEPARTED)
+    repository.add(EVENT)
+    repository.add(left)
+
+    only = SensorEventType.VEHICLE_DEPARTED
+    assert repository.list_between(J1, START, START + SECOND, only=only) == [left]
+
+
 def test_database_refuses_an_event_of_an_unknown_movement(
     repository: SqliteSensorEventRepository,
 ) -> None:

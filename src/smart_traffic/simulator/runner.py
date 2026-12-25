@@ -1,13 +1,17 @@
-"""Feeds the simulated sensors into the real ingestion and analysis."""
+"""Feeds the simulated sensors into the real ingestion, analysis and control."""
 
 from collections.abc import Callable
 from datetime import timedelta
+from typing import Final
 
 from smart_traffic.application.analysis import AnalysisService
+from smart_traffic.application.control import SignalControlService
 from smart_traffic.application.ingestion import IngestionService
 from smart_traffic.domain.congestion import JunctionCongestion
 from smart_traffic.simulator.clock import SimulatedClock
 from smart_traffic.simulator.simulation import STEP, TrafficSimulation
+
+ANALYSIS_INTERVAL: Final = timedelta(seconds=10)
 
 
 class SimulationRunner:
@@ -19,28 +23,28 @@ class SimulationRunner:
         clock: SimulatedClock,
         ingestion: IngestionService,
         analysis: AnalysisService,
-        analysis_interval: timedelta = timedelta(seconds=10),
+        control: SignalControlService,
     ) -> None:
         self._simulation = simulation
         self._clock = clock
         self._ingestion = ingestion
         self._analysis = analysis
-        self._steps_per_analysis = max(analysis_interval // STEP, 1)
+        self._control = control
         self._steps = 0
 
-    def step(self) -> list[JunctionCongestion] | None:
-        """Simulate one second and return the analysis, if one was due."""
-        events = self._simulation.step()
+    def step(self, *, analyze_now: bool = False) -> list[JunctionCongestion] | None:
+        """Simulate one second and return the analysis, if it was due or asked for."""
+        events = self._simulation.step(self._control.tick())
         self._clock.current = self._simulation.now
         for event in events:
             self._ingestion.ingest(event)
         self._steps += 1
-        return self._analysis.analyze_all() if self._is_analysis_due() else None
+        return self._analysis.analyze_all() if analyze_now or self._is_analysis_due() else None
 
     def run(
         self,
         duration: timedelta,
-        on_analysis: Callable[[list[JunctionCongestion]], None],
+        on_analysis: Callable[[list[JunctionCongestion]], None] = lambda _: None,
         after_step: Callable[[], None] = lambda: None,
     ) -> None:
         """Simulate for the given time.
@@ -57,4 +61,4 @@ class SimulationRunner:
             after_step()
 
     def _is_analysis_due(self) -> bool:
-        return self._steps % self._steps_per_analysis == 0
+        return self._steps * STEP % ANALYSIS_INTERVAL == timedelta(0)

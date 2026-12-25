@@ -6,8 +6,12 @@ from dataclasses import dataclass
 from datetime import timedelta
 from itertools import combinations
 
-from smart_traffic.domain.errors import InvalidJunctionError, UnknownMovementError
-from smart_traffic.domain.identifiers import JunctionId, MovementId
+from smart_traffic.domain.errors import (
+    InvalidJunctionError,
+    UnknownMovementError,
+    UnknownPhaseError,
+)
+from smart_traffic.domain.identifiers import JunctionId, MovementId, PhaseId
 from smart_traffic.domain.movement import Movement
 from smart_traffic.domain.signal import Phase, SignalTiming
 from smart_traffic.domain.validation import require_text
@@ -53,6 +57,13 @@ class Junction:
             if movement.movement_id == movement_id:
                 return movement
         raise UnknownMovementError(self.junction_id, movement_id)
+
+    def get_phase(self, phase_id: PhaseId) -> Phase:
+        """Return the phase, or raise ``UnknownPhaseError``."""
+        for phase in self.phases:
+            if phase.phase_id == phase_id:
+                return phase
+        raise UnknownPhaseError(self.junction_id, phase_id)
 
     def _validate(self) -> None:
         require_text("junction_id", self.junction_id)

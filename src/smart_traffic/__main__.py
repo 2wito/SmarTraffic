@@ -14,7 +14,12 @@ from tempfile import TemporaryDirectory
 import uvicorn
 
 from smart_traffic.api.app import create_app
-from smart_traffic.bootstrap import Application, build_application
+from smart_traffic.api.schemas import FASTEST_SPEED, SLOWEST_SPEED
+from smart_traffic.api.system import LiveSettings
+from smart_traffic.application.control import ControlPolicy
+from smart_traffic.bootstrap import Application
+from smart_traffic.city import build_city
+from smart_traffic.comparison import CityResult, Lights, TrafficResult, compare_controls
 from smart_traffic.domain.congestion import MAX_SCORE, JunctionCongestion
 from smart_traffic.infrastructure.clock import (
     PeriodicSynchronizer,
@@ -26,14 +31,12 @@ from smart_traffic.infrastructure.clock import (
 from smart_traffic.infrastructure.ntp import NtpTimeSource
 from smart_traffic.infrastructure.sqlite.connection import open_connection
 from smart_traffic.live import LiveCity
-from smart_traffic.simulator.clock import SimulatedClock
-from smart_traffic.simulator.runner import SimulationRunner
-from smart_traffic.simulator.scenario import EXAMPLE_ACCIDENT, example_city
-from smart_traffic.simulator.simulation import STEP, TrafficSimulation
+from smart_traffic.simulator.scenario import ScenarioOptions
+from smart_traffic.simulator.simulation import STEP
 
 REPORT_INTERVAL = timedelta(minutes=1)
 LONGEST_SIMULATION_MINUTES = 24 * 60
-FASTEST_LIVE_SPEED = 100
+MOST_RUNS = 100
 HIGHEST_PORT = 65_535
 LOCAL_HOST = "127.0.0.1"
 
@@ -49,6 +52,8 @@ def main(arguments: Sequence[str] | None = None, source: TimeSource | None = Non
             return _check_clock(source)
         if options.command == "serve":
             return _serve(options, source)
+        if options.command == "compare":
+            return _compare(options)
         return _simulate(options, source)
     except KeyboardInterrupt:
         print("\nStopped.")
@@ -62,15 +67,37 @@ def _parse(arguments: Sequence[str] | None) -> argparse.Namespace:
     serve = commands.add_parser("serve", help="show the example junctions in the browser")
     serve.add_argument("--port", type=_port, default=8000, help="port on this computer")
     serve.add_argument("--speed", type=_live_speed, default=10, help="1 is real time")
-    serve.add_argument("--seed", type=int, default=1, help="same seed, same vehicles")
-    serve.add_argument("--accident", action="store_true", help="block a road for 9 minutes")
     simulate = commands.add_parser("simulate", help="run three example junctions")
     simulate.add_argument("--minutes", type=_minutes, default=20, help="simulated minutes")
     simulate.add_argument("--speed", type=_speed, default=60, help="times faster than real time")
-    simulate.add_argument("--seed", type=int, default=1, help="same seed, same vehicles")
-    simulate.add_argument("--accident", action="store_true", help="block a road for 9 minutes")
     simulate.add_argument("--database", type=Path, help="new file in which to keep the data")
+    compare = commands.add_parser("compare", help="measure how much the adaptive lights help")
+    compare.add_argument("--minutes", type=_minutes, default=60, help="simulated minutes")
+    compare.add_argument("--runs", type=_runs, default=5, help="repeat with other vehicles")
+    for command in (serve, simulate, compare):
+        command.add_argument("--seed", type=int, default=1, help="same seed, same vehicles")
+        command.add_argument("--accident", action="store_true", help="block a road for 9 minutes")
+        command.add_argument(
+            "--emergency", action="store_true", help="an emergency vehicle every 5 minutes"
+        )
+    for command in (serve, simulate):
+        command.add_argument(
+            "--fixed-lights", action="store_true", help="ignore the traffic, for comparison"
+        )
+        command.add_argument(
+            "--no-green-wave", action="store_true", help="every junction decides alone"
+        )
     return parser.parse_args(arguments)
+
+
+def _scenario(options: argparse.Namespace) -> ScenarioOptions:
+    return ScenarioOptions(options.seed, options.accident, options.emergency)
+
+
+def _control_policy(options: argparse.Namespace) -> ControlPolicy:
+    return ControlPolicy(
+        is_adaptive=not options.fixed_lights, has_green_wave=not options.no_green_wave
+    )
 
 
 def _minutes(text: str) -> int:
@@ -78,6 +105,13 @@ def _minutes(text: str) -> int:
     if not 1 <= minutes <= LONGEST_SIMULATION_MINUTES:
         raise argparse.ArgumentTypeError(f"must be from 1 to {LONGEST_SIMULATION_MINUTES}")
     return minutes
+
+
+def _runs(text: str) -> int:
+    runs = int(text)
+    if not 1 <= runs <= MOST_RUNS:
+        raise argparse.ArgumentTypeError(f"must be from 1 to {MOST_RUNS}")
+    return runs
 
 
 def _speed(text: str) -> float:
@@ -89,8 +123,8 @@ def _speed(text: str) -> float:
 
 def _live_speed(text: str) -> float:
     speed = _speed(text)
-    if not 1 <= speed <= FASTEST_LIVE_SPEED:
-        raise argparse.ArgumentTypeError(f"must be from 1 to {FASTEST_LIVE_SPEED}")
+    if not SLOWEST_SPEED <= speed <= FASTEST_SPEED:
+        raise argparse.ArgumentTypeError(f"must be from {SLOWEST_SPEED} to {FASTEST_SPEED}")
     return speed
 
 
@@ -110,15 +144,51 @@ def _serve(options: argparse.Namespace, source: TimeSource) -> int:
         LiveCity(
             Path(directory) / "live.db",
             real_clock,
-            speed=options.speed,
-            seed=options.seed,
-            accident=options.accident,
+            settings=LiveSettings(
+                speed=options.speed,
+                smart_lights=not options.fixed_lights,
+                green_wave=not options.no_green_wave,
+            ),
+            scenario=_scenario(options),
         ) as city,
     ):
         print(f"Open http://{LOCAL_HOST}:{options.port} (Ctrl+C stops)", flush=True)
         # Only this computer can connect: there is no login.
         uvicorn.run(create_app(city), host=LOCAL_HOST, port=options.port, log_level="error")
     return 0
+
+
+def _compare(options: argparse.Namespace) -> int:
+    print(
+        f"Simulating {options.runs} x {options.minutes} minutes with each kind of lights...",
+        flush=True,
+    )
+    duration = timedelta(minutes=options.minutes)
+    print(_format_comparison(compare_controls(_scenario(options), duration, options.runs)))
+    return 0
+
+
+def _format_comparison(results: dict[Lights, CityResult]) -> str:
+    places: dict[str, dict[Lights, TrafficResult]] = {"all": {}}
+    for lights, result in results.items():
+        places["all"][lights] = result.total
+        for junction_id, item in result.junctions.items():
+            places.setdefault(junction_id, {})[lights] = item
+    lines = [f"{'Junction':<10}{'Lights':<16}{'Average':>9}{'Longest':>9}{'No room':>9}"]
+    for place, by_lights in places.items():
+        for lights, item in by_lights.items():
+            lines.append(
+                f"{place:<10}{lights:<16}"
+                f"{item.average_wait.total_seconds():>8.1f}s"
+                f"{item.longest_wait.total_seconds():>8.0f}s{item.turned_away:>9}"
+            )
+    lines += ["", f"{'Main road, after the first junction':<36}{'Stopped':>9}{'Average':>9}"]
+    for lights, result in results.items():
+        road = result.main_road
+        vehicles = max(road.vehicles, 1)
+        average = road.total_wait.total_seconds() / vehicles
+        lines.append(f"{lights:<36}{road.stopped / vehicles:>9.0%}{average:>8.1f}s")
+    return "\n".join(lines)
 
 
 def _check_clock(source: TimeSource) -> int:
@@ -152,31 +222,24 @@ def _run_simulation(options: argparse.Namespace, source: TimeSource, database: P
     duration = timedelta(minutes=options.minutes)
     # The simulated period ends now, so the stored data is never in the future.
     started_at = ReliableClock(source).now() - duration
-    clock = SimulatedClock(started_at)
-    city = example_city()
-    accidents = [EXAMPLE_ACCIDENT] if options.accident else []
-    simulation = TrafficSimulation(city, started_at, options.seed, accidents)
 
     with closing(open_connection(database)) as connection:
-        application = build_application(connection, clock)
-        for simulated in city:
-            application.junctions.add(simulated.junction)
+        city = build_city(connection, started_at, _scenario(options), _control_policy(options))
 
         def report(results: list[JunctionCongestion]) -> None:
-            elapsed = clock.now() - started_at
+            elapsed = city.clock.now() - started_at
             if elapsed % REPORT_INTERVAL == timedelta(0):
-                print(_format_report(elapsed, results, application), flush=True)
+                print(_format_report(elapsed, results, city.application), flush=True)
 
-        runner = SimulationRunner(simulation, clock, application.ingestion, application.analysis)
         pause_seconds = STEP.total_seconds() / options.speed
-        runner.run(duration, report, after_step=lambda: time.sleep(pause_seconds))
+        city.runner.run(duration, report, after_step=lambda: time.sleep(pause_seconds))
 
 
 def _format_report(
     elapsed: timedelta, results: list[JunctionCongestion], application: Application
 ) -> str:
     lines = [f"Minute {elapsed // timedelta(minutes=1)}"]
-    for result in sorted(results, key=lambda result: result.junction_id):
+    for result in results:
         busiest = result.by_priority[0]
         bar = "#" * round(result.score.value)
         lines.append(

@@ -1,4 +1,4 @@
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
 
@@ -7,11 +7,13 @@ import pytest
 from smart_traffic.domain.errors import InvalidValueError
 from smart_traffic.domain.identifiers import JunctionId, MovementId
 from smart_traffic.domain.junction import Junction
+from smart_traffic.domain.road_link import RoadLink
 from smart_traffic.domain.sensor_event import SensorEvent, SensorEventType
 from smart_traffic.simulator.demand import Demand, constant_demand
 from smart_traffic.simulator.simulation import (
     STEP,
     Accident,
+    EmergencyCall,
     SimulatedJunction,
     TrafficSimulation,
 )
@@ -28,7 +30,10 @@ type Simulate = Callable[..., tuple[TrafficSimulation, list[SensorEvent]]]
 
 @pytest.fixture
 def simulate(make_junction: JunctionFactory) -> Simulate:
-    """Run one junction in which only the north has traffic."""
+    """Run one junction in which only the north has traffic.
+
+    The north gets 25 seconds of green at the start of every two minutes.
+    """
 
     def run(
         seconds: int, demand: Demand, seed: int = 1, accident: Accident | None = None
@@ -36,8 +41,14 @@ def simulate(make_junction: JunctionFactory) -> Simulate:
         junction = make_junction()
         demands = {movement.movement_id: constant_demand(0) for movement in junction.movements}
         simulated = SimulatedJunction(junction, demands | {NORTH: demand})
-        simulation = TrafficSimulation([simulated], START, seed, [accident] if accident else [])
-        return simulation, [event for _ in range(seconds) for event in simulation.step()]
+        simulation = TrafficSimulation(
+            [simulated], START, seed, accidents=[accident] if accident else []
+        )
+        events = []
+        for second in range(seconds):
+            green = frozenset([NORTH]) if second % 120 < 25 else frozenset[MovementId]()
+            events.extend(simulation.step({J1: green}))
+        return simulation, events
 
     return run
 
@@ -129,3 +140,126 @@ def test_accident_with_negative_time_is_rejected() -> None:
 def test_every_movement_needs_a_demand(make_junction: JunctionFactory) -> None:
     with pytest.raises(InvalidValueError, match="demand"):
         SimulatedJunction(make_junction(), {NORTH: constant_demand(1)})
+
+
+def test_emergency_vehicle_is_detected_once(make_junction: JunctionFactory) -> None:
+    junction = make_junction()
+    quiet = {movement.movement_id: constant_demand(0) for movement in junction.movements}
+    call = EmergencyCall(J1, NORTH, timedelta(seconds=2.5))
+    simulation = TrafficSimulation(
+        [SimulatedJunction(junction, quiet)], START, 1, emergencies=[call]
+    )
+
+    events = [event for _ in range(10) for event in simulation.step({J1: frozenset()})]
+
+    assert [(event.event_type, event.occurred_at) for event in events] == [
+        (SensorEventType.EMERGENCY_VEHICLE_DETECTED, START + timedelta(seconds=2.5))
+    ]
+
+
+def test_waiting_time_of_all_vehicles_is_added_up(simulate: Simulate) -> None:
+    simulation, events = simulate(600, constant_demand(3))
+    lane = simulation.lanes[J1, NORTH]
+    arrived, departed = times(events, ARRIVED), times(events, DEPARTED)
+    exact = sum(
+        (
+            (departed[index] if index < len(departed) else simulation.now) - arrival
+            for index, arrival in enumerate(arrived)
+        ),
+        timedelta(0),
+    )
+
+    assert lane.served == len(departed)
+    assert lane.total_wait == exact
+
+
+def test_longest_wait_includes_vehicles_that_still_wait(simulate: Simulate) -> None:
+    simulation, events = simulate(100, constant_demand(3), accident=accident(0, 100))
+
+    assert simulation.lanes[J1, NORTH].longest_wait == simulation.now - events[0].occurred_at
+
+
+def simulation_of(*junctions: Junction, links: Sequence[RoadLink] = ()) -> TrafficSimulation:
+    """Junctions without any traffic of their own."""
+    empty = [
+        SimulatedJunction(
+            junction,
+            {movement.movement_id: constant_demand(0) for movement in junction.movements},
+        )
+        for junction in junctions
+    ]
+    return TrafficSimulation(empty, START, 1, links=links)
+
+
+def test_added_vehicles_wait_are_reported_and_leave_on_green(
+    make_junction: JunctionFactory,
+) -> None:
+    simulation = simulation_of(make_junction())
+    simulation.step({J1: frozenset()})
+
+    assert simulation.change_queue(J1, NORTH, 3) == 3
+    events = simulation.step({J1: frozenset([NORTH])})
+
+    assert [event.event_type for event in events] == [ARRIVED] * 3 + [DEPARTED]
+    assert simulation.lanes[J1, NORTH].waiting == 2
+
+
+def test_removed_vehicles_are_reported_but_not_counted_as_served(
+    make_junction: JunctionFactory,
+) -> None:
+    simulation = simulation_of(make_junction())
+    simulation.change_queue(J1, NORTH, 5)
+
+    assert simulation.change_queue(J1, NORTH, -2) == -2
+    events = simulation.step({J1: frozenset()})
+
+    assert [event.event_type for event in events] == [ARRIVED] * 5 + [DEPARTED] * 2
+    assert simulation.lanes[J1, NORTH].waiting == 3
+    assert simulation.lanes[J1, NORTH].served == 0
+
+
+def test_queue_change_stops_at_a_full_and_at_an_empty_lane(make_junction: JunctionFactory) -> None:
+    simulation = simulation_of(make_junction())
+
+    assert simulation.change_queue(J1, NORTH, -1) == 0
+    assert simulation.change_queue(J1, NORTH, 15) == 15
+    assert simulation.change_queue(J1, NORTH, 15) == 5
+    assert simulation.change_queue(J1, NORTH, 1) == 0
+    assert simulation.change_queue(J1, NORTH, 0) == 0
+    assert simulation.change_queue(J1, NORTH, -100) == -20
+
+
+def test_queue_of_an_unknown_lane_cannot_be_changed(make_junction: JunctionFactory) -> None:
+    with pytest.raises(LookupError):
+        simulation_of(make_junction()).change_queue(J1, MovementId("ghost"), 1)
+
+
+def test_vehicles_drive_on_to_the_next_junction(make_junction: JunctionFactory) -> None:
+    j2 = JunctionId("j2")
+    road = RoadLink(J1, NORTH, j2, NORTH, timedelta(seconds=30), 1.0)
+    simulation = simulation_of(make_junction(), make_junction(junction_id=j2), links=[road])
+    simulation.change_queue(J1, NORTH, 5)
+    events = [
+        event
+        for _ in range(60)
+        for event in simulation.step({J1: frozenset([NORTH]), j2: frozenset()})
+    ]
+
+    left = [event.occurred_at for event in events if event.event_type is DEPARTED]
+    arrived = [event.occurred_at for event in events if event.junction_id == j2]
+    assert len(left) == len(arrived) == 5
+    for departure, arrival in zip(left, arrived, strict=True):
+        assert timedelta(seconds=20) <= arrival - departure <= timedelta(seconds=40)
+
+
+def test_some_vehicles_turn_off_before_the_next_junction(make_junction: JunctionFactory) -> None:
+    j2 = JunctionId("j2")
+    road = RoadLink(J1, NORTH, j2, NORTH, timedelta(seconds=30), 0.5)
+    simulation = simulation_of(make_junction(), make_junction(junction_id=j2), links=[road])
+    for _ in range(400):
+        simulation.change_queue(J1, NORTH, 1)
+        simulation.step({J1: frozenset([NORTH]), j2: frozenset([NORTH])})
+
+    first, second = simulation.lanes[J1, NORTH], simulation.lanes[j2, NORTH]
+    assert second.from_junction.vehicles == pytest.approx(first.served / 2, rel=0.3)
+    assert second.from_junction.stopped == 0

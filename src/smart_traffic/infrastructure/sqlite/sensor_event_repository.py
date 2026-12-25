@@ -38,7 +38,11 @@ class SqliteSensorEventRepository:
         return cursor.rowcount == 1
 
     def list_between(
-        self, junction_id: JunctionId, start: datetime, end: datetime
+        self,
+        junction_id: JunctionId,
+        start: datetime,
+        end: datetime,
+        only: SensorEventType | None = None,
     ) -> Sequence[SensorEvent]:
         """Return the events with ``start <= occurred_at < end``, oldest first.
 
@@ -48,11 +52,19 @@ class SqliteSensorEventRepository:
             """
             SELECT * FROM sensor_events
             WHERE junction_id = ? AND occurred_at_us >= ? AND occurred_at_us < ?
+                AND (? IS NULL OR event_type = ?)
             ORDER BY occurred_at_us, sequence
             """,
-            (junction_id, to_microseconds(start), to_microseconds(end)),
+            (junction_id, to_microseconds(start), to_microseconds(end), only, only),
         )
         return [_to_event(row) for row in rows]
+
+    def get_latest_time(self, junction_id: JunctionId) -> datetime | None:
+        """Return when the newest event occurred, or ``None`` if there is none."""
+        latest: int | None = self._connection.execute(
+            "SELECT max(occurred_at_us) FROM sensor_events WHERE junction_id = ?", (junction_id,)
+        ).fetchone()[0]
+        return None if latest is None else from_microseconds(latest)
 
 
 def _to_event(row: sqlite3.Row) -> SensorEvent:

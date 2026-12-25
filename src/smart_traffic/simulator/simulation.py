@@ -9,13 +9,15 @@ from typing import Final
 from smart_traffic.domain.errors import InvalidValueError
 from smart_traffic.domain.identifiers import EventId, JunctionId, MovementId
 from smart_traffic.domain.junction import Junction
-from smart_traffic.domain.sensor_event import SensorEvent
-from smart_traffic.domain.signal_plan import SignalPlan
+from smart_traffic.domain.road_link import RoadLink
+from smart_traffic.domain.sensor_event import SensorEvent, SensorEventType
 from smart_traffic.domain.validation import require_duration
 from smart_traffic.simulator.demand import Demand
 from smart_traffic.simulator.lane import Lane
 
 STEP: Final = timedelta(seconds=1)
+PACE: Final = (0.9, 1.1)
+"""Slowest and fastest drivers, relative to the usual travel time."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,27 +51,39 @@ class Accident:
         return is_here and self.starts_after <= at < self.starts_after + self.duration
 
 
+@dataclass(frozen=True, slots=True)
+class EmergencyCall:
+    """A moment at which a sensor detects an emergency vehicle."""
+
+    junction_id: JunctionId
+    movement_id: MovementId
+    after: timedelta
+
+    def __post_init__(self) -> None:
+        require_duration("after", self.after)
+
+
 class TrafficSimulation:
     """Advances all junctions together, one second at a time.
 
     The same seed always produces the same vehicles, whatever the signals do.
-    Different signal plans can therefore be compared on identical traffic.
+    Different ways to control them can therefore be compared on identical traffic.
     """
 
-    def __init__(
+    def __init__(  # noqa: PLR0913
         self,
         junctions: Sequence[SimulatedJunction],
         started_at: datetime,
         seed: int,
+        *,
+        links: Sequence[RoadLink] = (),
         accidents: Sequence[Accident] = (),
+        emergencies: Sequence[EmergencyCall] = (),
     ) -> None:
         self._started_at = started_at
         self._elapsed = timedelta(0)
         self._accidents = tuple(accidents)
-        self._plans = {
-            simulated.junction.junction_id: SignalPlan.with_equal_greens(simulated.junction)
-            for simulated in junctions
-        }
+        self._emergencies = tuple(emergencies)
         self.lanes = {
             (simulated.junction.junction_id, movement.movement_id): Lane(
                 movement,
@@ -79,37 +93,100 @@ class TrafficSimulation:
             for simulated in junctions
             for movement in simulated.junction.movements
         }
-        for accident in self._accidents:
-            if (accident.junction_id, accident.movement_id) not in self.lanes:
-                raise InvalidValueError(f"accident in an unknown place: {accident}")
+        self._links = {(link.from_junction, link.from_movement): link for link in links}
+        self._road_random = {
+            place: Random(f"{seed}/road/{'/'.join(place)}") for place in self._links
+        }
+        places = {(item.junction_id, item.movement_id) for item in self._accidents}
+        places |= {(item.junction_id, item.movement_id) for item in self._emergencies}
+        places |= self._links.keys()
+        places |= {(link.to_junction, link.to_movement) for link in links}
+        if unknown := places - self.lanes.keys():
+            raise InvalidValueError(f"unknown places: {sorted(unknown)}")
         self._event_count = 0
+        self._unreported: list[SensorEvent] = []
 
     @property
     def now(self) -> datetime:
         """The simulated time."""
         return self._started_at + self._elapsed
 
-    def step(self) -> list[SensorEvent]:
-        """Advance one second and return the sensor events, oldest first."""
+    def step(self, greens: Mapping[JunctionId, frozenset[MovementId]]) -> list[SensorEvent]:
+        """Advance one second and return the sensor events, oldest first.
+
+        Args:
+            greens: The movements of each junction that may drive in this second.
+        """
         start, end = self._elapsed, self._elapsed + STEP
-        greens = {
-            junction_id: plan.green_movements(start) for junction_id, plan in self._plans.items()
-        }
-        events: list[SensorEvent] = []
+        events, self._unreported = self._unreported, []
+        events += [
+            self._event(
+                call.junction_id,
+                call.movement_id,
+                SensorEventType.EMERGENCY_VEHICLE_DETECTED,
+                call.after,
+            )
+            for call in self._emergencies
+            if start <= call.after < end
+        ]
         for (junction_id, movement_id), lane in self.lanes.items():
             can_leave = movement_id in greens[junction_id] and not any(
                 accident.blocks(junction_id, movement_id, start) for accident in self._accidents
             )
             for moment, event_type in lane.advance(start, end, can_leave=can_leave):
-                self._event_count += 1
-                events.append(
-                    SensorEvent(
-                        event_id=EventId(f"sim-{self._event_count}"),
-                        junction_id=junction_id,
-                        movement_id=movement_id,
-                        event_type=event_type,
-                        occurred_at=self._started_at + moment,
-                    )
-                )
+                events.append(self._event(junction_id, movement_id, event_type, moment))
+                if event_type is SensorEventType.VEHICLE_DEPARTED:
+                    self._send_on((junction_id, movement_id), moment)
         self._elapsed = end
         return sorted(events, key=lambda event: event.occurred_at)
+
+    def change_queue(self, junction_id: JunctionId, movement_id: MovementId, change: int) -> int:
+        """Add waiting vehicles, or remove them if ``change`` is negative.
+
+        The sensors report the change in the next step.
+
+        Returns:
+            The change that was possible, given the vehicles and the room in the lane.
+
+        Raises:
+            KeyError: There is no such lane.
+        """
+        lane = self.lanes[junction_id, movement_id]
+        if change >= 0:
+            changed = lane.add_waiting(change, self._elapsed)
+            event_type = SensorEventType.VEHICLE_ARRIVED
+        else:
+            changed = -lane.remove_waiting(-change)
+            event_type = SensorEventType.VEHICLE_DEPARTED
+        self._unreported += [
+            self._event(junction_id, movement_id, event_type, self._elapsed)
+            for _ in range(abs(changed))
+        ]
+        return changed
+
+    def _send_on(self, place: tuple[JunctionId, MovementId], moment: timedelta) -> None:
+        """Let a vehicle drive to the next junction, unless it turns off before."""
+        link = self._links.get(place)
+        if link is None:
+            return
+        random = self._road_random[place]
+        continues, pace = random.random() < link.share, random.uniform(*PACE)
+        if continues:
+            arrival = moment + max(link.travel_time * pace, STEP)
+            self.lanes[link.to_junction, link.to_movement].expect(arrival)
+
+    def _event(
+        self,
+        junction_id: JunctionId,
+        movement_id: MovementId,
+        event_type: SensorEventType,
+        moment: timedelta,
+    ) -> SensorEvent:
+        self._event_count += 1
+        return SensorEvent(
+            event_id=EventId(f"sim-{self._event_count}"),
+            junction_id=junction_id,
+            movement_id=movement_id,
+            event_type=event_type,
+            occurred_at=self._started_at + moment,
+        )

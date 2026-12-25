@@ -1,14 +1,21 @@
-"""The example city: three four-way junctions with different traffic."""
+"""The example city: three four-way junctions along one main road."""
 
-from datetime import timedelta
+from dataclasses import dataclass
+from datetime import datetime, timedelta
 from typing import Final
 
 from smart_traffic.domain.identifiers import JunctionId, MovementId, PhaseId
 from smart_traffic.domain.junction import Junction
 from smart_traffic.domain.movement import Direction, Movement, Turn
+from smart_traffic.domain.road_link import RoadLink
 from smart_traffic.domain.signal import Phase, SignalTiming
 from smart_traffic.simulator.demand import Demand
-from smart_traffic.simulator.simulation import Accident, SimulatedJunction
+from smart_traffic.simulator.simulation import (
+    Accident,
+    EmergencyCall,
+    SimulatedJunction,
+    TrafficSimulation,
+)
 
 TIMING: Final = SignalTiming.from_seconds(
     cycle=120, min_green=10, max_green=60, yellow=4, all_red=1
@@ -23,17 +30,65 @@ EXAMPLE_ACCIDENT: Final = Accident(
 )
 
 
+EXAMPLE_EMERGENCIES: Final = tuple(
+    EmergencyCall(
+        junction_id=JunctionId("station"),
+        movement_id=MovementId("west_left"),
+        after=timedelta(minutes=minute),
+    )
+    for minute in range(2, 62, 5)
+)
+
+
+@dataclass(frozen=True, slots=True)
+class ScenarioOptions:
+    """What happens in the example city."""
+
+    seed: int = 1
+    accident: bool = False
+    emergencies: bool = False
+
+
+def simulate_example_city(started_at: datetime, options: ScenarioOptions) -> TrafficSimulation:
+    """Return a simulation of the example city."""
+    return TrafficSimulation(
+        example_city(),
+        started_at,
+        options.seed,
+        links=example_roads(),
+        accidents=[EXAMPLE_ACCIDENT] if options.accident else [],
+        emergencies=EXAMPLE_EMERGENCIES if options.emergencies else [],
+    )
+
+
 def example_city() -> list[SimulatedJunction]:
-    """Return a busy, a medium and a quiet junction."""
+    """Return three junctions along one main road, from north to south."""
     return [
-        _four_way_junction("center", "צומת המרכז", main_road_peak=11, side_road_peak=3),
-        _four_way_junction("station", "צומת התחנה", main_road_peak=6, side_road_peak=4),
-        _four_way_junction("park", "צומת הפארק", main_road_peak=2, side_road_peak=2),
+        _four_way_junction("center", "צומת המרכז", north=11, south=3, side=3),
+        _four_way_junction("station", "צומת התחנה", north=1, south=1, side=4),
+        _four_way_junction("park", "צומת הפארק", north=1, south=6, side=2),
+    ]
+
+
+def example_roads() -> list[RoadLink]:
+    """Return the main road between the junctions, in both directions."""
+    southbound = _movement_id(Direction.NORTH, Turn.STRAIGHT_OR_RIGHT)
+    northbound = _movement_id(Direction.SOUTH, Turn.STRAIGHT_OR_RIGHT)
+    return [
+        RoadLink(
+            JunctionId(start), movement, JunctionId(end), movement, timedelta(seconds=time), 0.8
+        )
+        for movement, start, end, time in (
+            (southbound, "center", "station", 30),
+            (southbound, "station", "park", 40),
+            (northbound, "park", "station", 40),
+            (northbound, "station", "center", 30),
+        )
     ]
 
 
 def _four_way_junction(
-    junction_id: str, name: str, main_road_peak: float, side_road_peak: float
+    junction_id: str, name: str, *, north: float, south: float, side: float
 ) -> SimulatedJunction:
     movements = [
         Movement(
@@ -54,10 +109,10 @@ def _four_way_junction(
         for road in ROADS
         for turn in Turn
     ]
-    main_road, _ = ROADS
+    peaks = {Direction.NORTH: north, Direction.SOUTH: south}
     demand = {}
     for movement in movements:
-        peak = main_road_peak if movement.direction in main_road else side_road_peak
+        peak = peaks.get(movement.direction, side)
         if movement.turn is Turn.LEFT:
             peak /= 3
         demand[movement.movement_id] = Demand(quiet_per_minute=peak / 4, peak_per_minute=peak)
