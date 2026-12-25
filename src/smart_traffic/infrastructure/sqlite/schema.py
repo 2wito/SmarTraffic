@@ -3,7 +3,7 @@
 import sqlite3
 from typing import Final
 
-from smart_traffic.infrastructure.sqlite.connection import transaction
+from smart_traffic.infrastructure.sql.database import UnsupportedSchemaError
 
 # Never edit a released migration. Append a new one instead.
 MIGRATIONS: Final[tuple[tuple[str, ...], ...]] = (
@@ -150,23 +150,23 @@ MIGRATIONS: Final[tuple[tuple[str, ...], ...]] = (
         ) STRICT
         """,
     ),
+    # The order in which junctions were added. PostgreSQL has no rowid.
+    (
+        "ALTER TABLE junctions ADD COLUMN position INTEGER NOT NULL DEFAULT 0",
+        "UPDATE junctions SET position = rowid",
+    ),
 )
 
 
-class UnsupportedSchemaError(Exception):
-    """The database was created by a newer version of the application."""
-
-
 def migrate(connection: sqlite3.Connection) -> None:
-    """Bring the database to the latest schema. Safe to run on every start."""
-    with transaction(connection):
-        current: int = connection.execute("PRAGMA user_version").fetchone()[0]
-        if current > len(MIGRATIONS):
-            raise UnsupportedSchemaError(
-                f"database schema is version {current}, "
-                f"but this application supports up to {len(MIGRATIONS)}"
-            )
-        for statements in MIGRATIONS[current:]:
-            for statement in statements:
-                connection.execute(statement)
-        connection.execute(f"PRAGMA user_version = {len(MIGRATIONS)}")
+    """Bring the database to the latest schema, inside a transaction of the caller."""
+    current: int = connection.execute("PRAGMA user_version").fetchone()[0]
+    if current > len(MIGRATIONS):
+        raise UnsupportedSchemaError(
+            f"database schema is version {current}, "
+            f"but this application supports up to {len(MIGRATIONS)}"
+        )
+    for statements in MIGRATIONS[current:]:
+        for statement in statements:
+            connection.execute(statement)
+    connection.execute(f"PRAGMA user_version = {len(MIGRATIONS)}")

@@ -5,7 +5,7 @@
 ```mermaid
 flowchart LR
     simulator[Simulated sensors] -->|events| ingestion
-    ingestion --> db[(SQLite)]
+    ingestion --> db[(SQLite / PostgreSQL)]
     db --> analysis
     analysis -->|scores, alerts| db
     db --> control
@@ -25,13 +25,13 @@ process; each can become a separate one without changing its code.
 |---|---|---|
 | `domain` | Entities and rules | Standard library only |
 | `application` | Use cases and ports | `domain` |
-| `infrastructure` | SQLite, clock, internet time | `application`, `domain` |
+| `infrastructure` | SQLite, PostgreSQL, clock, internet time | `application`, `domain` |
 | `api` | HTTP API and dashboard | `application`, `domain`, FastAPI |
 | `simulator` | Simulated sensors | `application`, `domain` |
 
 The modules beside the packages put the parts together:
 
-- `bootstrap.py` builds the services on top of SQLite.
+- `bootstrap.py` builds the services on top of a database.
 - `city.py` adds the simulated city, `live.py` keeps it running for the dashboard and
   accepts changes from it, and `comparison.py` measures the kinds of lights.
 - `__main__.py` is the command line.
@@ -186,9 +186,20 @@ times without a zone, and text that is empty, too long or contains control chara
 
 ## Database
 
-Schema changes are appended to `MIGRATIONS` in `infrastructure/sqlite/schema.py`,
-and the version is kept in SQLite's `user_version`. Event times are stored as
-whole microseconds since 1970 in UTC.
+The repositories in `infrastructure/sql/` are written once, in SQL that SQLite and
+PostgreSQL both understand. Only the connection and the schema differ, in
+`infrastructure/sqlite/` and `infrastructure/postgres/`. The same tests run on both.
+
+- SQLite is the default. It needs no server and suits simulations and development.
+- PostgreSQL is used when `SMART_TRAFFIC_DATABASE_URL` is set, as in `compose.yaml`.
+  One process at a time may control the city: it holds an advisory lock, which the
+  server releases even if the process crashes.
+
+A schema change is appended to `MIGRATIONS` in both `schema.py` files. Event times are
+stored as whole microseconds since 1970 in UTC.
+
+To run the tests on PostgreSQL too, set `SMART_TRAFFIC_TEST_DATABASE_URL`. Every test
+uses a schema of its own. Without the variable, these tests are skipped.
 
 | Table | Content |
 |---|---|
@@ -212,6 +223,9 @@ whole microseconds since 1970 in UTC.
 | Queues are derived from events, not stored | Late events correct the past, and there is no second truth to keep in step |
 
 ## Known limits
+
+- If PostgreSQL stops, the city stops too. The health check reports it, and the dashboard
+  must be started again.
 
 - The green wave looks only one junction back, and the travel time is fixed.
 - A single missed departure on a quiet road looks like a stuck vehicle until the next one

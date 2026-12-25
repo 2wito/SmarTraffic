@@ -1,0 +1,35 @@
+# The whole system on one computer: docker compose up --build
+services:
+  dashboard:
+    build: .
+    environment:
+      SMART_TRAFFIC_DATABASE_URL: postgresql://traffic:local-only@database/traffic
+    ports:
+      # There is no login, so only this computer may connect.
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      database:
+        condition: service_healthy
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    stop_signal: SIGINT
+
+  database:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: traffic
+      POSTGRES_DB: traffic
+      # Reachable only from the dashboard container: no port is published.
+      POSTGRES_PASSWORD: local-only
+    volumes:
+      - database:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "--username=traffic", "--host=127.0.0.1"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  database:

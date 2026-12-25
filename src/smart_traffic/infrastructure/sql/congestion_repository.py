@@ -1,6 +1,4 @@
-"""SQLite storage of the analysis results."""
-
-import sqlite3
+"""Storage of the analysis results."""
 
 from smart_traffic.domain.congestion import (
     JunctionCongestion,
@@ -8,35 +6,37 @@ from smart_traffic.domain.congestion import (
     TrafficMeasurement,
 )
 from smart_traffic.domain.identifiers import JunctionId, MovementId
-from smart_traffic.infrastructure.sqlite.connection import transaction
-from smart_traffic.infrastructure.sqlite.time_conversion import (
+from smart_traffic.infrastructure.sql.database import Database
+from smart_traffic.infrastructure.sql.time_conversion import (
     MICROSECOND,
     from_microseconds,
     to_microseconds,
 )
 
 
-class SqliteCongestionRepository:
+class SqlCongestionRepository:
     """Stores a snapshot of a junction and its movements for every analysis."""
 
-    def __init__(self, connection: sqlite3.Connection) -> None:
-        self._connection = connection
+    def __init__(self, database: Database) -> None:
+        self._database = database
 
     def add(self, congestion: JunctionCongestion) -> None:
         """Store one result of the analysis."""
-        with transaction(self._connection):
-            cursor = self._connection.execute(
+        with self._database.transaction():
+            inserted = self._database.execute(
                 """
                 INSERT INTO congestion_snapshots (junction_id, measured_at_us, load)
                 VALUES (?, ?, ?)
+                RETURNING snapshot_id
                 """,
                 (
                     congestion.junction_id,
                     to_microseconds(congestion.measured_at),
                     congestion.load,
                 ),
-            )
-            self._connection.executemany(
+            ).fetchone()
+            assert inserted is not None
+            self._database.execute_many(
                 """
                 INSERT INTO movement_snapshots (
                     snapshot_id, position, movement_id, queue_length,
@@ -45,7 +45,7 @@ class SqliteCongestionRepository:
                 """,
                 [
                     (
-                        cursor.lastrowid,
+                        inserted["snapshot_id"],
                         position,
                         movement.movement_id,
                         movement.measurement.queue_length,
@@ -59,7 +59,7 @@ class SqliteCongestionRepository:
 
     def get_latest(self, junction_id: JunctionId) -> JunctionCongestion | None:
         """Return the most recent result, or ``None`` before the first analysis."""
-        row = self._connection.execute(
+        row = self._database.execute(
             """
             SELECT * FROM congestion_snapshots
             WHERE junction_id = ?
@@ -78,7 +78,7 @@ class SqliteCongestionRepository:
         )
 
     def _load_movements(self, snapshot_id: int) -> tuple[MovementCongestion, ...]:
-        rows = self._connection.execute(
+        rows = self._database.execute(
             "SELECT * FROM movement_snapshots WHERE snapshot_id = ? ORDER BY position",
             (snapshot_id,),
         )

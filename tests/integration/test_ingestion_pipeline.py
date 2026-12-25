@@ -1,4 +1,3 @@
-import sqlite3
 from collections.abc import Callable
 from datetime import UTC, timedelta
 
@@ -11,19 +10,20 @@ from smart_traffic.domain.identifiers import EventId, MovementId
 from smart_traffic.domain.junction import Junction
 from smart_traffic.domain.sensor_event import SensorEvent, SensorEventType
 from smart_traffic.infrastructure.clock import ReliableClock
-from smart_traffic.infrastructure.sqlite.junction_repository import SqliteJunctionRepository
-from smart_traffic.infrastructure.sqlite.sensor_event_repository import (
-    SqliteSensorEventRepository,
+from smart_traffic.infrastructure.sql.database import Database
+from smart_traffic.infrastructure.sql.junction_repository import SqlJunctionRepository
+from smart_traffic.infrastructure.sql.sensor_event_repository import (
+    SqlSensorEventRepository,
 )
 
 
 def test_event_travels_from_the_sensor_to_the_database(
-    connection: sqlite3.Connection, make_junction: Callable[..., Junction]
+    database: Database, make_junction: Callable[..., Junction]
 ) -> None:
     junction = make_junction()
-    junctions = SqliteJunctionRepository(connection)
+    junctions = SqlJunctionRepository(database)
     junctions.add(junction)
-    events = SqliteSensorEventRepository(connection)
+    events = SqlSensorEventRepository(database)
     clock = ReliableClock()
     service = IngestionService(junctions, events, clock, IngestionPolicy())
     now = clock.now()

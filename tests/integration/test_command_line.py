@@ -13,8 +13,8 @@ from fastapi.testclient import TestClient
 from smart_traffic.__main__ import main
 from smart_traffic.comparison import Lights
 from smart_traffic.infrastructure.clock import TimeReading, read_monotonic_ns
-from smart_traffic.infrastructure.sqlite.connection import open_connection
-from smart_traffic.infrastructure.sqlite.time_conversion import from_microseconds
+from smart_traffic.infrastructure.sql.time_conversion import from_microseconds
+from smart_traffic.infrastructure.sqlite.database import SqliteDatabase
 
 
 class InternetTime:
@@ -50,9 +50,11 @@ def test_saved_simulation_ends_now(tmp_path: Path) -> None:
 
     assert simulate("--minutes", "2", "--database", str(path)) == 0
 
-    with closing(open_connection(path)) as connection:
-        query = "SELECT max(measured_at_us) FROM congestion_snapshots"
-        latest = from_microseconds(connection.execute(query).fetchone()[0])
+    with closing(SqliteDatabase(path)) as database:
+        query = "SELECT max(measured_at_us) AS latest FROM congestion_snapshots"
+        row = database.execute(query).fetchone()
+    assert row is not None
+    latest = from_microseconds(row["latest"])
     assert timedelta(0) <= datetime.now(UTC) - latest < timedelta(seconds=30)
 
 

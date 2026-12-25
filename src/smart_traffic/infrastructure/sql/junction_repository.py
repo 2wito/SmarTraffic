@@ -1,6 +1,5 @@
-"""SQLite storage of junctions."""
+"""Storage of junctions."""
 
-import sqlite3
 from collections.abc import Sequence
 
 from smart_traffic.application.errors import JunctionAlreadyExistsError, UnknownJunctionError
@@ -8,26 +7,26 @@ from smart_traffic.domain.identifiers import JunctionId, MovementId, PhaseId
 from smart_traffic.domain.junction import Junction
 from smart_traffic.domain.movement import Direction, Movement, Turn
 from smart_traffic.domain.signal import Phase, SignalTiming
-from smart_traffic.infrastructure.sqlite.connection import transaction
-from smart_traffic.infrastructure.sqlite.time_conversion import MICROSECOND
+from smart_traffic.infrastructure.sql.database import Database, Row
+from smart_traffic.infrastructure.sql.time_conversion import MICROSECOND
 
 
-class SqliteJunctionRepository:
+class SqlJunctionRepository:
     """Stores each junction together with its movements and phases."""
 
-    def __init__(self, connection: sqlite3.Connection) -> None:
-        self._connection = connection
+    def __init__(self, database: Database) -> None:
+        self._database = database
 
     def add(self, junction: Junction) -> None:
         """Store a junction, or raise ``JunctionAlreadyExistsError``."""
-        with transaction(self._connection):
+        with self._database.transaction():
             self._insert_junction(junction)
             self._insert_movements(junction)
             self._insert_phases(junction)
 
     def get(self, junction_id: JunctionId) -> Junction:
         """Return the junction, or raise ``UnknownJunctionError``."""
-        row = self._connection.execute(
+        row = self._database.execute(
             "SELECT * FROM junctions WHERE junction_id = ?", (junction_id,)
         ).fetchone()
         if row is None:
@@ -36,17 +35,19 @@ class SqliteJunctionRepository:
 
     def list_all(self) -> Sequence[Junction]:
         """Return every junction, in the order in which they were added."""
-        rows = self._connection.execute("SELECT * FROM junctions ORDER BY rowid").fetchall()
+        rows = self._database.execute("SELECT * FROM junctions ORDER BY position")
         return [self._to_junction(row) for row in rows]
 
     def _insert_junction(self, junction: Junction) -> None:
         timing = junction.timing
-        cursor = self._connection.execute(
+        cursor = self._database.execute(
             """
             INSERT INTO junctions (
                 junction_id, name, cycle_us, min_green_us,
-                max_green_us, yellow_us, all_red_us
-            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                max_green_us, yellow_us, all_red_us, position
+            )
+            SELECT ?, ?, ?, ?, ?, ?, ?, coalesce(max(position), 0) + 1
+            FROM junctions WHERE true
             ON CONFLICT (junction_id) DO NOTHING
             """,
             (
@@ -63,7 +64,7 @@ class SqliteJunctionRepository:
             raise JunctionAlreadyExistsError(junction.junction_id)
 
     def _insert_movements(self, junction: Junction) -> None:
-        self._connection.executemany(
+        self._database.execute_many(
             """
             INSERT INTO movements (
                 junction_id, movement_id, position, direction, turn,
@@ -85,14 +86,14 @@ class SqliteJunctionRepository:
         )
 
     def _insert_phases(self, junction: Junction) -> None:
-        self._connection.executemany(
+        self._database.execute_many(
             "INSERT INTO phases (junction_id, phase_id, position) VALUES (?, ?, ?)",
             [
                 (junction.junction_id, phase.phase_id, position)
                 for position, phase in enumerate(junction.phases)
             ],
         )
-        self._connection.executemany(
+        self._database.execute_many(
             "INSERT INTO phase_movements (junction_id, phase_id, movement_id) VALUES (?, ?, ?)",
             [
                 (junction.junction_id, phase.phase_id, movement_id)
@@ -101,7 +102,7 @@ class SqliteJunctionRepository:
             ],
         )
 
-    def _to_junction(self, row: sqlite3.Row) -> Junction:
+    def _to_junction(self, row: Row) -> Junction:
         junction_id = JunctionId(row["junction_id"])
         return Junction(
             junction_id=junction_id,
@@ -118,7 +119,7 @@ class SqliteJunctionRepository:
         )
 
     def _load_movements(self, junction_id: JunctionId) -> list[Movement]:
-        rows = self._connection.execute(
+        rows = self._database.execute(
             "SELECT * FROM movements WHERE junction_id = ? ORDER BY position", (junction_id,)
         )
         return [
@@ -133,7 +134,7 @@ class SqliteJunctionRepository:
         ]
 
     def _load_phases(self, junction_id: JunctionId) -> list[Phase]:
-        rows = self._connection.execute(
+        rows = self._database.execute(
             """
             SELECT phase_id, movement_id
             FROM phases JOIN phase_movements USING (junction_id, phase_id)

@@ -1,4 +1,3 @@
-import sqlite3
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
@@ -14,35 +13,36 @@ from smart_traffic.domain.identifiers import EventId, MovementId
 from smart_traffic.domain.junction import Junction
 from smart_traffic.domain.sensor_event import SensorEvent, SensorEventType
 from smart_traffic.domain.signal import LONGEST_CYCLE
-from smart_traffic.infrastructure.sqlite.alert_repository import SqliteAlertRepository
-from smart_traffic.infrastructure.sqlite.congestion_repository import SqliteCongestionRepository
-from smart_traffic.infrastructure.sqlite.green_period_repository import (
-    SqliteGreenPeriodRepository,
+from smart_traffic.infrastructure.sql.alert_repository import SqlAlertRepository
+from smart_traffic.infrastructure.sql.congestion_repository import SqlCongestionRepository
+from smart_traffic.infrastructure.sql.database import Database
+from smart_traffic.infrastructure.sql.green_period_repository import (
+    SqlGreenPeriodRepository,
 )
-from smart_traffic.infrastructure.sqlite.junction_repository import SqliteJunctionRepository
-from smart_traffic.infrastructure.sqlite.sensor_event_repository import (
-    SqliteSensorEventRepository,
+from smart_traffic.infrastructure.sql.junction_repository import SqlJunctionRepository
+from smart_traffic.infrastructure.sql.sensor_event_repository import (
+    SqlSensorEventRepository,
 )
 
 START = datetime(2026, 1, 1, 12, tzinfo=UTC)
 
 
 def test_left_turn_that_fills_up_gets_the_highest_priority(
-    connection: sqlite3.Connection, make_junction: Callable[..., Junction]
+    database: Database, make_junction: Callable[..., Junction]
 ) -> None:
     junction = make_junction()
-    junctions = SqliteJunctionRepository(connection)
+    junctions = SqlJunctionRepository(database)
     junctions.add(junction)
-    events = SqliteSensorEventRepository(connection)
-    congestion = SqliteCongestionRepository(connection)
+    events = SqlSensorEventRepository(database)
+    congestion = SqlCongestionRepository(database)
     clock = FakeClock(START)
     ingestion = IngestionService(junctions, events, clock, IngestionPolicy())
     analysis = AnalysisService(
         junctions,
         events,
         congestion,
-        SqliteGreenPeriodRepository(connection),
-        alert_monitor=AlertMonitor(SqliteAlertRepository(connection), AlertRule()),
+        SqlGreenPeriodRepository(database),
+        alert_monitor=AlertMonitor(SqlAlertRepository(database), AlertRule()),
         clock=clock,
         model=CongestionModel(),
         policy=AnalysisPolicy(),

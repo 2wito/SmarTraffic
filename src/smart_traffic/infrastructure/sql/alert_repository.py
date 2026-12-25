@@ -1,26 +1,26 @@
-"""SQLite storage of alerts."""
+"""Storage of alerts."""
 
-import sqlite3
 from collections.abc import Sequence
 from datetime import datetime
 
 from smart_traffic.domain.alert import Alert, AlertKind
 from smart_traffic.domain.identifiers import JunctionId, MovementId
-from smart_traffic.infrastructure.sqlite.time_conversion import (
+from smart_traffic.infrastructure.sql.database import Database
+from smart_traffic.infrastructure.sql.time_conversion import (
     from_microseconds,
     to_microseconds,
 )
 
 
-class SqliteAlertRepository:
+class SqlAlertRepository:
     """Keeps resolved alerts as history beside the active ones."""
 
-    def __init__(self, connection: sqlite3.Connection) -> None:
-        self._connection = connection
+    def __init__(self, database: Database) -> None:
+        self._database = database
 
     def open(self, alert: Alert) -> None:
         """Store an active alert. Ignored if the movement already has one."""
-        self._connection.execute(
+        self._database.execute(
             """
             INSERT INTO alerts (junction_id, movement_id, kind, started_at_us, detected_at_us)
             VALUES (?, ?, ?, ?, ?)
@@ -37,7 +37,7 @@ class SqliteAlertRepository:
 
     def resolve(self, alert: Alert, resolved_at: datetime) -> None:
         """Mark an active alert as over. Ignored if it is not active."""
-        self._connection.execute(
+        self._database.execute(
             """
             UPDATE alerts SET resolved_at_us = ?
             WHERE junction_id = ? AND movement_id = ? AND kind = ? AND started_at_us = ?
@@ -54,7 +54,7 @@ class SqliteAlertRepository:
 
     def list_active(self, junction_id: JunctionId) -> Sequence[Alert]:
         """Return the active alerts of the junction, longest running first."""
-        rows = self._connection.execute(
+        rows = self._database.execute(
             """
             SELECT * FROM alerts
             WHERE junction_id = ? AND resolved_at_us IS NULL
@@ -75,5 +75,5 @@ class SqliteAlertRepository:
 
     def count(self) -> int:
         """Return how many alerts were ever raised, in all junctions."""
-        count: int = self._connection.execute("SELECT count(*) FROM alerts").fetchone()[0]
-        return count
+        row = self._database.execute("SELECT count(*) AS alerts FROM alerts").fetchone()
+        return 0 if row is None else int(row["alerts"])

@@ -1,22 +1,22 @@
-"""SQLite storage of the roads between junctions."""
+"""Storage of the roads between junctions."""
 
-import sqlite3
 from collections.abc import Sequence
 
 from smart_traffic.domain.identifiers import JunctionId, MovementId
 from smart_traffic.domain.road_link import RoadLink
-from smart_traffic.infrastructure.sqlite.time_conversion import MICROSECOND
+from smart_traffic.infrastructure.sql.database import Database
+from smart_traffic.infrastructure.sql.time_conversion import MICROSECOND
 
 
-class SqliteRoadLinkRepository:
+class SqlRoadLinkRepository:
     """Stores which movement leads to which junction."""
 
-    def __init__(self, connection: sqlite3.Connection) -> None:
-        self._connection = connection
+    def __init__(self, database: Database) -> None:
+        self._database = database
 
     def add(self, link: RoadLink) -> None:
         """Store a road. Both of its junctions must exist."""
-        self._connection.execute(
+        self._database.execute(
             """
             INSERT INTO road_links (
                 from_junction, from_movement, to_junction, to_movement, travel_time_us, share
@@ -34,7 +34,7 @@ class SqliteRoadLinkRepository:
 
     def list_all(self) -> Sequence[RoadLink]:
         """Return every road, in the order in which they were added."""
-        rows = self._connection.execute("SELECT * FROM road_links ORDER BY road_link_id")
+        rows = self._database.execute("SELECT * FROM road_links ORDER BY road_link_id")
         return [
             RoadLink(
                 from_junction=JunctionId(row["from_junction"]),
