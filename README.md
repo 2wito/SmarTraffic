@@ -113,6 +113,20 @@ py -m venv .venv
 
 פותחים את <http://127.0.0.1:8000>. התראת התאונה מופיעה אחרי 40 עד 50 שניות. עצירה עם Ctrl+C.
 
+### הפעלה עם Docker ו-PostgreSQL
+
+לא צריך להתקין פייתון. מתוך תיקיית הפרויקט:
+
+</div>
+
+```powershell
+docker compose up --build
+```
+
+<div dir="rtl">
+
+הדשבורד עולה באותה כתובת, <http://localhost:8000>, והנתונים נשמרים ב-PostgreSQL. ‏Ctrl+C עוצר. כל הפעלה מתחילה עיר חדשה ומוחקת את נתוני ההפעלה הקודמת.
+
 ### מה אפשר לעשות בדשבורד
 
 | פקד | מה הוא עושה |
@@ -150,7 +164,7 @@ py -m venv .venv
 ```mermaid
 flowchart LR
     sim[סימולטור חיישנים] -->|אירועים| ing[קליטה]
-    ing --> db[(SQLite)]
+    ing --> db[(SQLite / PostgreSQL)]
     db --> ana[ניתוח וציון]
     ana -->|ציונים והתראות| db
     db --> ctl[ויסות וגל ירוק]
@@ -163,13 +177,13 @@ flowchart LR
 
 הקליטה, הניתוח והוויסות מדברים ביניהם רק דרך מסד הנתונים. היום הם רצים בתהליך אחד, וכל אחד מהם יכול להפוך לשירות נפרד.
 
-הקוד בנוי בשכבות (Ports & Adapters). הלוגיקה לא יודעת שיש SQLite או דפדפן, ובדיקה אוטומטית נכשלת אם שכבה מייבאת משהו שאסור לה.
+הקוד בנוי בשכבות (Ports & Adapters). הלוגיקה לא יודעת איזה מסד נתונים יש או דפדפן, ובדיקה אוטומטית נכשלת אם שכבה מייבאת משהו שאסור לה.
 
 | שכבה | תפקיד | מותר לה להכיר |
 |---|---|---|
 | `domain` | ישויות וחוקים | רק את הספרייה הסטנדרטית |
 | `application` | קליטה, ניתוח, ויסות, תחזית | `domain` |
-| `infrastructure` | SQLite, שעון, זמן מהאינטרנט | `application`, `domain` |
+| `infrastructure` | SQLite, ‏PostgreSQL, שעון, זמן מהאינטרנט | `application`, `domain` |
 | `api` | API ודשבורד | `application`, `domain`, FastAPI |
 | `simulator` | רכבים, כבישים ותאונות | `application`, `domain` |
 
@@ -194,7 +208,7 @@ flowchart LR
 src/smart_traffic/
 ├── domain/            entities and rules: junction, signal, queue, score, alert, road
 ├── application/       ingestion, analysis, alerting, control, forecast, overview, ports
-├── infrastructure/    clock, internet time, sqlite/
+├── infrastructure/    clock, internet time, sql/ (shared), sqlite/, postgres/
 ├── api/               web API, static/ holds the dashboard
 ├── simulator/         vehicles, demand, scenario, runner
 ├── bootstrap.py       connects the layers
@@ -204,7 +218,7 @@ src/smart_traffic/
 └── __main__.py        command line
 tests/
 ├── unit/              one part at a time, without a database
-├── integration/       SQLite, internet time, threads, command line
+├── integration/       both databases, internet time, threads, command line
 ├── scenarios/         the whole city, second by second
 ├── ui/                use cases in a real browser
 └── architecture/      rules about imports
@@ -226,7 +240,7 @@ tests/
 
 <div dir="rtl">
 
-- **608 בדיקות**, כיסוי קוד של 99%.
+- **679 בדיקות**, כיסוי קוד של 99%.
 - **בטיחות:** מעקב אחרי כל רמזור, שנייה אחר שנייה, במשך 20 דקות עם תאונה ורכבי חירום. אף פעם אין ירוק מתנגש.
 - **דיוק:** התור שהמערכת מחשבת זהה לתור האמיתי בסימולטור, כל עוד החיישנים לא מפספסים. כשהם מפספסים, הוא מתקן את עצמו באור הירוק הבא.
 - **ממשק:** תרחישי שימוש בדפדפן אמיתי: כיבוי והדלקה, שינוי מהירות, הוספת רכבים, תאונה, ניתוק מהשרת, מקלדת ומסכים מ־320 עד 1920 פיקסלים. הבדיקות משתמשות ב־Chrome או ב־Edge שמותקן במחשב.

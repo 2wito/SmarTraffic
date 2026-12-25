@@ -7,6 +7,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -16,6 +17,7 @@ from tests.fakes import FakeClock
 
 from smart_traffic.api.app import create_app
 from smart_traffic.api.system import LiveSettings
+from smart_traffic.infrastructure.sqlite.database import SqliteDatabase
 from smart_traffic.live import LiveCity
 from smart_traffic.simulator.scenario import ScenarioOptions
 
@@ -102,7 +104,7 @@ def make_site(tmp_path: Path, is_up: threading.Event) -> Iterator[SiteFactory]:
     def factory(*, accident: bool = False) -> Site:
         clock = FakeClock(START)
         city = LiveCity(
-            tmp_path / f"ui{len(cities)}.db",
+            partial(SqliteDatabase, tmp_path / f"ui{len(cities)}.db"),
             clock,
             settings=LiveSettings(speed=10),
             scenario=ScenarioOptions(accident=accident),

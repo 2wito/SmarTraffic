@@ -1,12 +1,11 @@
 """A city that keeps running in the background while others look at it."""
 
 import logging
-import sqlite3
 import threading
+from collections.abc import Callable
 from contextlib import AbstractContextManager, closing
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from pathlib import Path
 from types import TracebackType
 from typing import Final, Self
 
@@ -16,7 +15,8 @@ from smart_traffic.application.overview import JunctionStatus
 from smart_traffic.application.ports import Clock
 from smart_traffic.bootstrap import build_application, build_control, build_overview
 from smart_traffic.domain.identifiers import JunctionId, MovementId
-from smart_traffic.infrastructure.sqlite.connection import open_connection, read_snapshot
+from smart_traffic.infrastructure.sql.database import Database
+from smart_traffic.infrastructure.sql.maintenance import delete_everything
 from smart_traffic.simulator.clock import SimulatedClock
 from smart_traffic.simulator.runner import SimulationRunner
 from smart_traffic.simulator.scenario import (
@@ -30,6 +30,10 @@ from smart_traffic.simulator.simulation import STEP
 logger = logging.getLogger(__name__)
 
 LONGEST_PAUSE_SECONDS: Final = 0.1
+
+
+class DatabaseInUseError(Exception):
+    """Another process already runs a city on this database."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,6 +51,8 @@ class _Pace:
 class LiveCity(AbstractContextManager["LiveCity"]):
     """Simulates the example city for as long as the block runs.
 
+    Every run is a new city, so it deletes what an earlier run left in the database.
+
     One background thread writes to the database. Readers open their own connections.
     Everything else that threads share is protected by one lock, which the background
     thread holds only while it simulates a single second.
@@ -54,13 +60,14 @@ class LiveCity(AbstractContextManager["LiveCity"]):
 
     def __init__(
         self,
-        database: Path,
+        open_database: Callable[[], Database],
         real_clock: Clock,
         *,
         settings: LiveSettings,
         scenario: ScenarioOptions,
     ) -> None:
-        self._database = database
+        self._open_database = open_database
+        self._owner: Database | None = None
         self._real_clock = real_clock
         self._lock = threading.Lock()
         self._settings = settings
@@ -73,12 +80,13 @@ class LiveCity(AbstractContextManager["LiveCity"]):
         self._thread = threading.Thread(target=self._run, name="live-city", daemon=True)
 
     def __enter__(self) -> Self:
-        with closing(open_connection(self._database)) as connection:
-            application = build_application(connection, self._clock)
-            for simulated in example_city():
-                application.junctions.add(simulated.junction)
-            for road in example_roads():
-                application.roads.add(road)
+        owner = self._open_database()
+        try:
+            self._start_new_city(owner)
+        except BaseException:
+            owner.close()
+            raise
+        self._owner = owner
         self._thread.start()
         return self
 
@@ -90,6 +98,8 @@ class LiveCity(AbstractContextManager["LiveCity"]):
     ) -> None:
         self._stop.set()
         self._thread.join()
+        if self._owner is not None:
+            self._owner.close()
 
     def real_now(self) -> datetime:
         """Return the real time."""
@@ -105,8 +115,8 @@ class LiveCity(AbstractContextManager["LiveCity"]):
 
     def read_overview(self) -> list[JunctionStatus]:
         """Return the state of all junctions at one consistent moment."""
-        with closing(open_connection(self._database)) as connection, read_snapshot(connection):
-            return build_overview(connection, self._clock).get()
+        with closing(self._open_database()) as database, database.read_snapshot():
+            return build_overview(database, self._clock).get()
 
     def get_settings(self) -> LiveSettings:
         """Return the current settings."""
@@ -127,17 +137,27 @@ class LiveCity(AbstractContextManager["LiveCity"]):
             self._queue_changed = self._queue_changed or changed != 0
             return changed
 
+    def _start_new_city(self, database: Database) -> None:
+        if not database.claim():
+            raise DatabaseInUseError
+        application = build_application(database, self._clock)
+        delete_everything(database)
+        for simulated in example_city():
+            application.junctions.add(simulated.junction)
+        for road in example_roads():
+            application.roads.add(road)
+
     def _run(self) -> None:
         try:
-            with closing(open_connection(self._database)) as connection:
-                self._advance_until_stopped(connection)
+            with closing(self._open_database()) as database:
+                self._advance_until_stopped(database)
         except Exception:
             # The thread ends here, and the health check reports it.
             logger.exception("the simulation stopped because of an error")
 
-    def _advance_until_stopped(self, connection: sqlite3.Connection) -> None:
-        application = build_application(connection, self._clock)
-        control = build_control(connection, self._clock, _control_policy(self._settings))
+    def _advance_until_stopped(self, database: Database) -> None:
+        application = build_application(database, self._clock)
+        control = build_control(database, self._clock, _control_policy(self._settings))
         runner = SimulationRunner(
             self._simulation, self._clock, application.ingestion, application.analysis, control
         )

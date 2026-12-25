@@ -3,9 +3,9 @@ from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
 import pytest
+from tests.databases import OpenDatabase, count_rows
 from tests.fakes import FakeClock
 
 from smart_traffic.api.system import LiveSettings
@@ -13,9 +13,8 @@ from smart_traffic.domain.alert import Alert, AlertKind
 from smart_traffic.domain.identifiers import JunctionId, MovementId
 from smart_traffic.domain.junction import Junction
 from smart_traffic.domain.junction_signal import SignalMode
-from smart_traffic.infrastructure.sqlite.alert_repository import SqliteAlertRepository
-from smart_traffic.infrastructure.sqlite.connection import open_connection
-from smart_traffic.infrastructure.sqlite.junction_repository import SqliteJunctionRepository
+from smart_traffic.infrastructure.sql.alert_repository import SqlAlertRepository
+from smart_traffic.infrastructure.sql.junction_repository import SqlJunctionRepository
 from smart_traffic.live import LiveCity
 from smart_traffic.simulator.scenario import ScenarioOptions
 from smart_traffic.simulator.simulation import TrafficSimulation
@@ -36,9 +35,9 @@ def real_clock() -> FakeClock:
 
 
 @pytest.fixture
-def city(tmp_path: Path, real_clock: FakeClock) -> LiveCity:
+def city(open_database: OpenDatabase, real_clock: FakeClock) -> LiveCity:
     return LiveCity(
-        tmp_path / "live.db",
+        open_database,
         real_clock,
         settings=LiveSettings(speed=10),
         scenario=ScenarioOptions(),
@@ -79,25 +78,25 @@ def test_overview_can_be_read_by_many_threads_while_the_city_runs(
 
 
 def test_overview_shows_one_moment_even_if_data_changes_while_it_is_read(
-    city: LiveCity, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    city: LiveCity, open_database: OpenDatabase, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    read_junctions = SqliteJunctionRepository.list_all
+    read_junctions = SqlJunctionRepository.list_all
 
     def read_junctions_then_open_an_alert(
-        repository: SqliteJunctionRepository,
+        repository: SqlJunctionRepository,
     ) -> Sequence[Junction]:
         junctions = read_junctions(repository)
-        with closing(open_connection(tmp_path / "live.db")) as writer:
+        with closing(open_database()) as writer:
             first = junctions[0]
             place = (first.junction_id, first.movements[0].movement_id)
             alert = Alert(*place, AlertKind.LONG_WAIT, START, START)
-            SqliteAlertRepository(writer).open(alert)
+            SqlAlertRepository(writer).open(alert)
         return junctions
 
     with city:
         with monkeypatch.context() as interference:
             interference.setattr(
-                SqliteJunctionRepository, "list_all", read_junctions_then_open_an_alert
+                SqlJunctionRepository, "list_all", read_junctions_then_open_an_alert
             )
             during = city.read_overview()
         after = city.read_overview()
@@ -194,3 +193,20 @@ def test_many_people_can_change_things_at_once(city: LiveCity, real_clock: FakeC
         assert city.is_running()
 
     assert set(changes) <= {-1, 0, 1}
+
+
+def test_new_run_starts_a_new_city_in_the_same_database(
+    city: LiveCity, open_database: OpenDatabase, real_clock: FakeClock
+) -> None:
+    with city:
+        real_clock.current += timedelta(seconds=6)
+        wait_for(lambda: city.simulated_now() == START + timedelta(seconds=60))
+
+    settings, scenario = LiveSettings(speed=10), ScenarioOptions()
+    with LiveCity(open_database, real_clock, settings=settings, scenario=scenario) as second:
+        overview = second.read_overview()
+
+    assert [status.junction.junction_id for status in overview] == ["center", "station", "park"]
+    assert all(status.congestion is None for status in overview)
+    with closing(open_database()) as database:
+        assert count_rows(database, "sensor_events") == 0

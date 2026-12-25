@@ -1,6 +1,5 @@
-"""Connects the use cases to their SQLite implementations."""
+"""Connects the use cases to the database."""
 
-import sqlite3
 from dataclasses import dataclass
 
 from smart_traffic.application.alerting import AlertMonitor
@@ -18,16 +17,16 @@ from smart_traffic.application.ports import (
 )
 from smart_traffic.domain.alert import AlertRule
 from smart_traffic.domain.congestion_model import CongestionModel
-from smart_traffic.infrastructure.sqlite.alert_repository import SqliteAlertRepository
-from smart_traffic.infrastructure.sqlite.congestion_repository import SqliteCongestionRepository
-from smart_traffic.infrastructure.sqlite.green_period_repository import (
-    SqliteGreenPeriodRepository,
+from smart_traffic.infrastructure.sql.alert_repository import SqlAlertRepository
+from smart_traffic.infrastructure.sql.congestion_repository import SqlCongestionRepository
+from smart_traffic.infrastructure.sql.database import Database
+from smart_traffic.infrastructure.sql.green_period_repository import (
+    SqlGreenPeriodRepository,
 )
-from smart_traffic.infrastructure.sqlite.junction_repository import SqliteJunctionRepository
-from smart_traffic.infrastructure.sqlite.road_link_repository import SqliteRoadLinkRepository
-from smart_traffic.infrastructure.sqlite.schema import migrate
-from smart_traffic.infrastructure.sqlite.sensor_event_repository import (
-    SqliteSensorEventRepository,
+from smart_traffic.infrastructure.sql.junction_repository import SqlJunctionRepository
+from smart_traffic.infrastructure.sql.road_link_repository import SqlRoadLinkRepository
+from smart_traffic.infrastructure.sql.sensor_event_repository import (
+    SqlSensorEventRepository,
 )
 
 
@@ -43,16 +42,16 @@ class Application:
     analysis: AnalysisService
 
 
-def build_application(connection: sqlite3.Connection, clock: Clock) -> Application:
+def build_application(database: Database, clock: Clock) -> Application:
     """Prepare the database and build the services on top of it."""
-    migrate(connection)
-    junctions = SqliteJunctionRepository(connection)
-    events = SqliteSensorEventRepository(connection)
-    congestion = SqliteCongestionRepository(connection)
-    alerts = SqliteAlertRepository(connection)
+    database.migrate()
+    junctions = SqlJunctionRepository(database)
+    events = SqlSensorEventRepository(database)
+    congestion = SqlCongestionRepository(database)
+    alerts = SqlAlertRepository(database)
     return Application(
         junctions=junctions,
-        roads=SqliteRoadLinkRepository(connection),
+        roads=SqlRoadLinkRepository(database),
         congestion=congestion,
         alerts=alerts,
         ingestion=IngestionService(junctions, events, clock, IngestionPolicy()),
@@ -60,7 +59,7 @@ def build_application(connection: sqlite3.Connection, clock: Clock) -> Applicati
             junctions,
             events,
             congestion,
-            SqliteGreenPeriodRepository(connection),
+            SqlGreenPeriodRepository(database),
             alert_monitor=AlertMonitor(alerts, AlertRule()),
             clock=clock,
             model=CongestionModel(),
@@ -69,36 +68,34 @@ def build_application(connection: sqlite3.Connection, clock: Clock) -> Applicati
     )
 
 
-def build_control(
-    connection: sqlite3.Connection, clock: Clock, policy: ControlPolicy
-) -> SignalControlService:
+def build_control(database: Database, clock: Clock, policy: ControlPolicy) -> SignalControlService:
     """Build the signal control for the junctions that are already stored.
 
     It communicates with the other services only through the database, so it can
     also run as a process of its own.
     """
-    events = SqliteSensorEventRepository(connection)
+    events = SqlSensorEventRepository(database)
     return SignalControlService(
-        SqliteJunctionRepository(connection),
+        SqlJunctionRepository(database),
         events,
-        SqliteCongestionRepository(connection),
-        SqliteAlertRepository(connection),
-        SqliteGreenPeriodRepository(connection),
-        forecast=ArrivalForecast(SqliteRoadLinkRepository(connection), events),
+        SqlCongestionRepository(database),
+        SqlAlertRepository(database),
+        SqlGreenPeriodRepository(database),
+        forecast=ArrivalForecast(SqlRoadLinkRepository(database), events),
         clock=clock,
         policy=policy,
     )
 
 
-def build_overview(connection: sqlite3.Connection, clock: Clock) -> OverviewService:
+def build_overview(database: Database, clock: Clock) -> OverviewService:
     """Build the read-only view of all results."""
     return OverviewService(
-        SqliteJunctionRepository(connection),
-        SqliteCongestionRepository(connection),
-        SqliteAlertRepository(connection),
-        SqliteGreenPeriodRepository(connection),
+        SqlJunctionRepository(database),
+        SqlCongestionRepository(database),
+        SqlAlertRepository(database),
+        SqlGreenPeriodRepository(database),
         forecast=ArrivalForecast(
-            SqliteRoadLinkRepository(connection), SqliteSensorEventRepository(connection)
+            SqlRoadLinkRepository(database), SqlSensorEventRepository(database)
         ),
         clock=clock,
     )

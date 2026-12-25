@@ -1,1 +1,1 @@
-"""SQLite implementation of the storage ports."""
+"""The SQLite database: a single file and no server."""

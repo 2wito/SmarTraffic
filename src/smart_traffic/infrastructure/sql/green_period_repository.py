@@ -1,27 +1,27 @@
-"""SQLite storage of the green lights."""
+"""Storage of the green lights."""
 
-import sqlite3
 from collections.abc import Sequence
 from datetime import datetime
 
 from smart_traffic.domain.identifiers import JunctionId, PhaseId
 from smart_traffic.domain.junction_signal import GreenPeriod, SignalMode
 from smart_traffic.domain.signal import LONGEST_CYCLE
-from smart_traffic.infrastructure.sqlite.time_conversion import (
+from smart_traffic.infrastructure.sql.database import Database, Row
+from smart_traffic.infrastructure.sql.time_conversion import (
     from_microseconds,
     to_microseconds,
 )
 
 
-class SqliteGreenPeriodRepository:
+class SqlGreenPeriodRepository:
     """Keeps every green light. The latest one tells the current state."""
 
-    def __init__(self, connection: sqlite3.Connection) -> None:
-        self._connection = connection
+    def __init__(self, database: Database) -> None:
+        self._database = database
 
     def save(self, period: GreenPeriod) -> None:
         """Store a green light, or its new end if it was already stored."""
-        self._connection.execute(
+        self._database.execute(
             """
             INSERT INTO green_periods (junction_id, started_at_us, ends_at_us, phase_id, mode)
             VALUES (?, ?, ?, ?, ?)
@@ -39,7 +39,7 @@ class SqliteGreenPeriodRepository:
 
     def get_latest(self, junction_id: JunctionId) -> GreenPeriod | None:
         """Return the light that was stored last, or ``None`` before the first."""
-        row = self._connection.execute(
+        row = self._database.execute(
             """
             SELECT * FROM green_periods WHERE junction_id = ?
             ORDER BY green_period_id DESC LIMIT 1
@@ -52,7 +52,7 @@ class SqliteGreenPeriodRepository:
         self, junction_id: JunctionId, start: datetime, end: datetime
     ) -> Sequence[GreenPeriod]:
         """Return the lights that were green between the times, oldest first."""
-        rows = self._connection.execute(
+        rows = self._database.execute(
             """
             SELECT * FROM green_periods
             WHERE junction_id = ? AND started_at_us < ? AND ends_at_us > ?
@@ -70,7 +70,7 @@ class SqliteGreenPeriodRepository:
         return [_to_period(row) for row in rows]
 
 
-def _to_period(row: sqlite3.Row) -> GreenPeriod:
+def _to_period(row: Row) -> GreenPeriod:
     return GreenPeriod(
         junction_id=JunctionId(row["junction_id"]),
         phase_id=PhaseId(row["phase_id"]),

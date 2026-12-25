@@ -1,6 +1,5 @@
 """The whole system, from simulated vehicles to lights, scores and alerts."""
 
-import sqlite3
 from collections.abc import Callable, Iterator, Mapping
 from datetime import UTC, datetime, timedelta
 from itertools import combinations, groupby, pairwise
@@ -15,7 +14,7 @@ from smart_traffic.domain.alert import AlertKind
 from smart_traffic.domain.congestion import JunctionCongestion
 from smart_traffic.domain.identifiers import JunctionId, MovementId
 from smart_traffic.domain.sensor_event import SensorEvent
-from smart_traffic.infrastructure.sqlite.connection import open_connection
+from smart_traffic.infrastructure.sqlite.database import SqliteDatabase
 from smart_traffic.simulator.scenario import EXAMPLE_ACCIDENT, ScenarioOptions, example_city
 from smart_traffic.simulator.simulation import TrafficSimulation
 
@@ -28,7 +27,7 @@ type CityFactory = Callable[..., City]
 
 @pytest.fixture
 def make_city(tmp_path: Path) -> Iterator[CityFactory]:
-    connections: list[sqlite3.Connection] = []
+    databases: list[SqliteDatabase] = []
 
     def factory(
         *,
@@ -38,16 +37,16 @@ def make_city(tmp_path: Path) -> Iterator[CityFactory]:
         seed: int = 1,
         missed_events: float = 0,
     ) -> City:
-        connection = open_connection(tmp_path / f"city{len(connections)}.db")
-        connections.append(connection)
+        database = SqliteDatabase(tmp_path / f"city{len(databases)}.db")
+        databases.append(database)
         options = ScenarioOptions(
             seed=seed, accident=accident, emergencies=emergency, missed_events=missed_events
         )
-        return build_city(connection, START, options, ControlPolicy(is_adaptive=adaptive))
+        return build_city(database, START, options, ControlPolicy(is_adaptive=adaptive))
 
     yield factory
-    for connection in connections:
-        connection.close()
+    for database in databases:
+        database.close()
 
 
 def run(city: City) -> Iterator[list[JunctionCongestion]]:

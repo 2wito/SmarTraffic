@@ -3,11 +3,13 @@
 import argparse
 import logging
 import math
+import os
 import sys
 import time
 from collections.abc import Sequence
 from contextlib import closing
 from datetime import timedelta
+from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -29,8 +31,9 @@ from smart_traffic.infrastructure.clock import (
     read_wall_clock,
 )
 from smart_traffic.infrastructure.ntp import NtpTimeSource
-from smart_traffic.infrastructure.sqlite.connection import open_connection
-from smart_traffic.live import LiveCity
+from smart_traffic.infrastructure.sqlite.database import SqliteDatabase
+from smart_traffic.infrastructure.storage import open_database
+from smart_traffic.live import DatabaseInUseError, LiveCity
 from smart_traffic.simulator.scenario import ScenarioOptions
 from smart_traffic.simulator.simulation import STEP
 
@@ -39,6 +42,8 @@ LONGEST_SIMULATION_MINUTES = 24 * 60
 MOST_RUNS = 100
 HIGHEST_PORT = 65_535
 LOCAL_HOST = "127.0.0.1"
+# Not an option, because everybody on the computer can see the options of a process.
+DATABASE_VARIABLE = "SMART_TRAFFIC_DATABASE_URL"
 
 
 def main(arguments: Sequence[str] | None = None, source: TimeSource | None = None) -> int:
@@ -66,6 +71,11 @@ def _parse(arguments: Sequence[str] | None) -> argparse.Namespace:
     commands.add_parser("check-clock", help="compare this computer with internet time")
     serve = commands.add_parser("serve", help="show the example junctions in the browser")
     serve.add_argument("--port", type=_port, default=8000, help="port on this computer")
+    serve.add_argument(
+        "--host",
+        default=LOCAL_HOST,
+        help="address to listen on; there is no login, so change it only inside a container",
+    )
     serve.add_argument("--speed", type=_live_speed, default=10, help="1 is real time")
     simulate = commands.add_parser("simulate", help="run three example junctions")
     simulate.add_argument("--minutes", type=_minutes, default=20, help="simulated minutes")
@@ -157,11 +167,23 @@ def _port(text: str) -> int:
 def _serve(options: argparse.Namespace, source: TimeSource) -> int:
     print("Checking the time...", flush=True)
     real_clock = ReliableClock(source)
+    with TemporaryDirectory() as directory:
+        location = os.environ.get(DATABASE_VARIABLE) or Path(directory) / "live.db"
+        try:
+            _serve_city(options, real_clock, location)
+        except DatabaseInUseError:
+            print("Another city already runs on this database.", file=sys.stderr)
+            return 1
+    return 0
+
+
+def _serve_city(
+    options: argparse.Namespace, real_clock: ReliableClock, location: str | Path
+) -> None:
     with (
-        TemporaryDirectory() as directory,
         PeriodicSynchronizer(real_clock),
         LiveCity(
-            Path(directory) / "live.db",
+            partial(open_database, location),
             real_clock,
             settings=LiveSettings(
                 speed=options.speed,
@@ -172,9 +194,7 @@ def _serve(options: argparse.Namespace, source: TimeSource) -> int:
         ) as city,
     ):
         print(f"Open http://{LOCAL_HOST}:{options.port} (Ctrl+C stops)", flush=True)
-        # Only this computer can connect: there is no login.
-        uvicorn.run(create_app(city), host=LOCAL_HOST, port=options.port, log_level="error")
-    return 0
+        uvicorn.run(create_app(city), host=options.host, port=options.port, log_level="error")
 
 
 def _compare(options: argparse.Namespace) -> int:
@@ -247,7 +267,7 @@ def _run_simulation(options: argparse.Namespace, source: TimeSource, database: P
     # The simulated period ends now, so the stored data is never in the future.
     started_at = ReliableClock(source).now() - duration
 
-    with closing(open_connection(database)) as connection:
+    with closing(SqliteDatabase(database)) as connection:
         city = build_city(connection, started_at, _scenario(options), _control_policy(options))
 
         def report(results: list[JunctionCongestion]) -> None:

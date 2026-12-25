@@ -12,7 +12,7 @@ from typing import Final
 from smart_traffic.application.control import ControlPolicy, FixedTiming
 from smart_traffic.city import build_city
 from smart_traffic.domain.identifiers import JunctionId
-from smart_traffic.infrastructure.sqlite.connection import open_connection
+from smart_traffic.infrastructure.sqlite.database import SqliteDatabase
 from smart_traffic.simulator.lane import Lane, WaitStatistics
 from smart_traffic.simulator.scenario import ScenarioOptions
 
@@ -119,9 +119,9 @@ def _measure(
     for scenario in scenarios:
         with (
             TemporaryDirectory() as directory,
-            closing(open_connection(Path(directory) / "comparison.db")) as connection,
+            closing(SqliteDatabase(Path(directory) / "comparison.db")) as database,
         ):
-            city = build_city(connection, ANY_DAY, scenario, policy)
+            city = build_city(database, ANY_DAY, scenario, policy)
             city.runner.run(duration)
             result.alerts += city.application.alerts.count()
             for (junction_id, _), lane in city.simulation.lanes.items():

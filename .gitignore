@@ -12,3 +12,5 @@ htmlcov/
 *.db
 *.db-shm
 *.db-wal
+# Downloaded traffic data
+/data/
