@@ -1,0 +1,51 @@
+# What all four services have in common.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: any
+spec:
+  revisionHistoryLimit: 3
+  template:
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # Waits for the database and creates the city, if nobody has done it yet.
+        - name: prepare
+          image: smart-traffic
+          args: ["prepare"]
+          envFrom: &environment
+            - configMapRef:
+                name: smart-traffic
+            - secretRef:
+                name: smart-traffic
+          resources: &resources
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 384Mi
+          securityContext: &security
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts: &mounts
+            - name: tmp
+              mountPath: /tmp
+      containers:
+        - name: service
+          image: smart-traffic
+          envFrom: *environment
+          resources: *resources
+          securityContext: *security
+          volumeMounts: *mounts
+      volumes:
+        - name: tmp
+          emptyDir: {}

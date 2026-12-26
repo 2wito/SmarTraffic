@@ -216,6 +216,23 @@ flowchart LR
 If the simulated connector crashes, the vehicles that were between two junctions disappear,
 and the queues are filled again from the last measurement.
 
+## Kubernetes
+
+`deploy/kubernetes/base` holds the four services, and an overlay adds what they need: `local`
+brings a database and a queue of its own, and a later one for AWS will use RDS and SQS.
+
+- An init container runs `prepare` before every service. The first one creates the city and
+  the others find it ready, so no order of starting is needed.
+- Two controllers run and one decides, by the lock described above. Two ingests share the
+  queue. The connector is alone: without it the city stands still.
+- The liveness checks ask only whether a process is stuck. A database that is down is no
+  reason to restart the services, which wait for it by themselves.
+- Containers run without root, with a read-only file system and without a token for the
+  cluster. The namespace refuses others.
+- The dashboard has no login, so nothing outside of the cluster can reach it.
+
+`check.sh` deletes every part in turn. CI runs it on a new cluster.
+
 ## Recorded traffic
 
 `recording/` replays the data set of a junction in Zurich
@@ -229,7 +246,7 @@ and the queues are filled again from the last measurement.
 
 The comparison gives all lights the same vehicles, a cycle of 48 seconds and 27 seconds lost
 between greens, as recorded. The average wait is the time spent in queues divided by the
-number of vehicles, and only undisturbed time counts. `serve` and `connector` repeat the
+number of vehicles, and only undisturbed time counts. The city repeats the
 whole weeks of the recording at the same weekday and time, so a restart needs no memory.
 
 ## Database

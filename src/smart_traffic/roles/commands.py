@@ -6,6 +6,7 @@ import os
 import signal
 import sys
 import threading
+import time
 from collections.abc import Callable
 from contextlib import closing
 from typing import TYPE_CHECKING, Final
@@ -25,20 +26,27 @@ from smart_traffic.infrastructure.messaging.sqs import (
     connect,
 )
 from smart_traffic.infrastructure.postgres.city_repository import CityRepository
-from smart_traffic.infrastructure.postgres.database import PostgresDatabase, PostgresPool
-from smart_traffic.recording.commands import read_scenario
+from smart_traffic.infrastructure.postgres.database import (
+    DATABASE_FAILURES,
+    PostgresDatabase,
+    PostgresPool,
+)
+from smart_traffic.recording.commands import add_option, find_recording, read_scenario
 from smart_traffic.recording.recording import InvalidRecordingError
-from smart_traffic.recording.zurich import JUNCTION
+from smart_traffic.recording.scenario import CityWithZurich
 from smart_traffic.roles.connector import ConnectorRole, WrongCityError
 from smart_traffic.roles.controller import ControllerRole
 from smart_traffic.roles.dashboard import RemoteCity
 from smart_traffic.roles.ingest import IngestRole
 from smart_traffic.roles.service import LifeSign, Role, run_service
-from smart_traffic.simulator.scenario import example_city, example_roads
+from smart_traffic.simulator.scenario import Scenario, ScenarioOptions
 
 if TYPE_CHECKING:
     from argparse import _SubParsersAction
 
+logger = logging.getLogger(__name__)
+
+DATABASE_START_SECONDS: Final = 60.0
 NAMES: Final = frozenset({"prepare", "dashboard", "check-alive", *CityPart})
 
 # Not options, because everybody on the computer can see the options of a process.
@@ -57,9 +65,7 @@ def add_to(
     """Add the commands and return the one of the connector, which simulates traffic."""
     prepare = commands.add_parser("prepare", help="create the city in the shared database")
     prepare.add_argument("--speed", type=float, default=10, help="1 is real time")
-    prepare.add_argument(
-        "--city", choices=("example", "zurich"), default="example", help="junctions to create"
-    )
+    add_option(prepare)
     commands.add_parser(CityPart.INGEST, help="store the events from the queue")
     commands.add_parser(CityPart.CONTROLLER, help="measure the traffic and run the lights")
     commands.add_parser("dashboard", help="show the city that the services run")
@@ -108,22 +114,39 @@ def _prepare(options: argparse.Namespace, url: str, clock: Clock) -> int:
     if not SLOWEST_SPEED <= options.speed <= FASTEST_SPEED:
         print(f"The speed must be from {SLOWEST_SPEED} to {FASTEST_SPEED}.", file=sys.stderr)
         return 2
+    recording = find_recording(options)
+    city = ScenarioOptions()
+    scenario: Scenario = city if recording is None else CityWithZurich(city, recording)
     now = clock.now()
-    with closing(PostgresDatabase.connect(url)) as database:
+    with closing(_connect_patiently(url)) as database:
         database.migrate()
         with database.transaction():
+            # Every service may run this command before it starts.
+            database.wait_for_turn("prepare")
             application = build_application(database, clock)
-            if not application.junctions.list_all():
-                if options.city == "zurich":
-                    application.junctions.add(JUNCTION)
-                else:
-                    for simulated in example_city():
-                        application.junctions.add(simulated.junction)
-                    for road in example_roads():
-                        application.roads.add(road)
+            # The real junction may be added to a city that already exists.
+            existing = {junction.junction_id for junction in application.junctions.list_all()}
+            for junction in scenario.junctions():
+                if junction.junction_id not in existing:
+                    application.junctions.add(junction)
+            if not existing:
+                for road in scenario.roads():
+                    application.roads.add(road)
             CityRepository(database).create(CityState(now, now, now, now, options.speed))
     print("The city is ready.")
     return 0
+
+
+def _connect_patiently(url: str) -> PostgresDatabase:
+    deadline = time.monotonic() + DATABASE_START_SECONDS
+    while True:
+        try:
+            return PostgresDatabase.connect(url)
+        except DATABASE_FAILURES as error:
+            if time.monotonic() > deadline:
+                raise
+            logger.info("waiting for the database: %s", str(error).strip())
+            time.sleep(1)
 
 
 def _show_dashboard(url: str, clock: Clock) -> int:

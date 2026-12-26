@@ -89,22 +89,14 @@
 
 ```powershell
 .venv\Scripts\python -m pip install -e ".[dev]"
-.venv\Scripts\python -m smart_traffic convert-recording data\Traffic_Signal_Control_Dataset.zip data\zurich.json.gz
-.venv\Scripts\python -m smart_traffic compare-recording data\zurich.json.gz
-.venv\Scripts\python -m smart_traffic serve --recording data\zurich.json.gz
+.venv\Scripts\python -m smart_traffic convert-recording data\Traffic_Signal_Control_Dataset.zip
+.venv\Scripts\python -m smart_traffic compare-recording
+.venv\Scripts\python -m smart_traffic serve
 ```
 
 <div dir="rtl">
 
-הדשבורד מראה את התנועה שהוקלטה באותו יום בשבוע ובאותה שעה. עם Docker:
-
-</div>
-
-```powershell
-docker compose -f compose.yaml -f compose.zurich.yaml up --build
-```
-
-<div dir="rtl">
+מהרגע שהקובץ `data/zurich.json.gz` קיים, הכפתור "צומת אמיתי בציריך" בדשבורד מראה גם את התנועה שהוקלטה באותו יום בשבוע ובאותה שעה. זה עובד גם עם Docker. בלי הקובץ, וגם ב-Kubernetes, מוצגים שם רק ההשוואה וההסבר.
 
 ## איך זה היה עובד בעולם האמיתי
 
@@ -180,6 +172,24 @@ docker compose up --build
 | `dashboard` | מציג ומקבל פקודות | הרמזורים ממשיכים כרגיל |
 
 הדשבורד מציג איזה שירות לא פועל. אפשר לנסות: `docker compose kill ingest`, ואז `docker compose up -d ingest`.
+
+### הפעלה על Kubernetes
+
+צריך להפעיל את Kubernetes ב-Docker Desktop: ‏Settings, ‏Kubernetes, ‏Enable Kubernetes.
+
+</div>
+
+```powershell
+docker build -t smart-traffic:local .
+kubectl config use-context docker-desktop
+kubectl apply -k deploy/kubernetes/local
+kubectl -n smart-traffic rollout status deployment --timeout=300s
+kubectl -n smart-traffic port-forward service/dashboard 8000:80
+```
+
+<div dir="rtl">
+
+הדשבורד עולה ב-<http://localhost:8000> כל עוד הפקודה האחרונה רצה. רצים שני עותקים של כל שירות חוץ מהמחבר, ו-Kubernetes מחזיר לבד כל עותק שנופל. כדי לראות את זה: `kubectl -n smart-traffic delete pod -l app.kubernetes.io/name=controller`. מחיקה של הכול: `kubectl delete namespace smart-traffic`.
 
 ### מה אפשר לעשות בדשבורד
 
@@ -297,7 +307,7 @@ tests/
 
 <div dir="rtl">
 
-- **754 בדיקות**, כיסוי קוד של 99%.
+- **756 בדיקות**, כיסוי קוד של 99%.
 - **בטיחות:** מעקב אחרי כל רמזור, שנייה אחר שנייה, במשך 20 דקות עם תאונה ורכבי חירום. אף פעם אין ירוק מתנגש.
 - **דיוק:** התור שהמערכת מחשבת זהה לתור האמיתי בסימולטור, כל עוד החיישנים לא מפספסים. כשהם מפספסים, הוא מתקן את עצמו באור הירוק הבא.
 - **ממשק:** תרחישי שימוש בדפדפן אמיתי: כיבוי והדלקה, שינוי מהירות, הוספת רכבים, תאונה, ניתוק מהשרת, מקלדת ומסכים מ־320 עד 1920 פיקסלים. הבדיקות משתמשות ב־Chrome או ב־Edge שמותקן במחשב.

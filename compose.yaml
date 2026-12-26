@@ -8,6 +8,9 @@ x-service: &service
     prepare:
       condition: service_completed_successfully
   restart: unless-stopped
+  volumes:
+    # The real junction appears if data/zurich.json.gz exists. See README.md.
+    - ./data:/srv/data:ro
   read_only: true
   tmpfs: [/tmp]
   cap_drop: [ALL]
@@ -78,7 +81,7 @@ services:
   queue:
     image: softwaremill/elasticmq-native:1.6.16
     volumes:
-      - ./deploy/elasticmq.conf:/opt/elasticmq.conf:ro
+      - ./deploy/kubernetes/local/elasticmq.conf:/opt/elasticmq.conf:ro
     restart: unless-stopped
 
   database:

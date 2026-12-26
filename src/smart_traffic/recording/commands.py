@@ -11,13 +11,14 @@ from smart_traffic.recording.comparison import (
     compare_with_recording,
 )
 from smart_traffic.recording.recording import InvalidRecordingError, Recording
-from smart_traffic.recording.scenario import RecordedScenario
+from smart_traffic.recording.scenario import CityWithZurich
 from smart_traffic.recording.zurich import read_archive, rush_days
 from smart_traffic.simulator.scenario import Scenario, ScenarioOptions
 
 if TYPE_CHECKING:
     from argparse import _SubParsersAction
 
+USUAL_PLACE: Final = Path("data") / "zurich.json.gz"
 NAMES: Final = frozenset({"convert-recording", "compare-recording"})
 
 
@@ -25,26 +26,37 @@ def add_to(commands: "_SubParsersAction[argparse.ArgumentParser]") -> None:
     """Add the commands."""
     convert = commands.add_parser("convert-recording", help="prepare the data set of Zurich")
     convert.add_argument("archive", type=Path, help="the ZIP file from ETH Zurich")
-    convert.add_argument("output", type=Path, help="file to write")
+    convert.add_argument("output", type=Path, nargs="?", default=USUAL_PLACE, help="file to write")
     compare = commands.add_parser(
         "compare-recording", help="compare our lights with the real ones in Zurich"
     )
-    compare.add_argument("recording", type=Path, help="file from convert-recording")
+    compare.add_argument(
+        "recording", type=Path, nargs="?", default=USUAL_PLACE, help="file from convert-recording"
+    )
     compare.add_argument("--days", type=int, default=5, help="number of weekdays")
 
 
 def add_option(command: argparse.ArgumentParser) -> None:
-    """Let a command use recorded traffic instead of the example city."""
+    """Let a command add the real junction to the example city."""
     command.add_argument(
-        "--recording", type=Path, help="file from convert-recording: show the real junction"
+        "--recording",
+        type=Path,
+        help=f"file from convert-recording; {USUAL_PLACE} is used if it exists",
     )
 
 
 def read_scenario(options: argparse.Namespace) -> Scenario:
     """Return the city that the options ask for."""
+    city = ScenarioOptions.of(options)
+    recording = find_recording(options)
+    return city if recording is None else CityWithZurich(city, recording)
+
+
+def find_recording(options: argparse.Namespace) -> Recording | None:
+    """Return the recording that was asked for, or the one in the usual place."""
     if options.recording is not None:
-        return RecordedScenario(Recording.load(options.recording))
-    return ScenarioOptions.of(options)
+        return Recording.load(options.recording)
+    return Recording.load(USUAL_PLACE) if USUAL_PLACE.exists() else None
 
 
 def execute(options: argparse.Namespace) -> int:

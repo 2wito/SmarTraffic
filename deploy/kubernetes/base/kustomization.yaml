@@ -1,0 +1,19 @@
+# The four services. An overlay adds the database, the queue and their addresses.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: smart-traffic
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: smart-traffic
+    includeTemplates: true
+resources:
+  - namespace.yaml
+  - connector.yaml
+  - ingest.yaml
+  - controller.yaml
+  - dashboard.yaml
+patches:
+  - path: service-pod.yaml
+    target:
+      kind: Deployment
+      labelSelector: runs=smart-traffic

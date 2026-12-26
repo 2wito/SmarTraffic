@@ -1,0 +1,35 @@
+# The whole city on the Kubernetes of this computer:
+#   docker build -t smart-traffic:local .
+#   kubectl apply -k deploy/kubernetes/local
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: smart-traffic
+resources:
+  - ../base
+  - database.yaml
+  - queue.yaml
+images:
+  - name: smart-traffic
+    newTag: local
+configMapGenerator:
+  - name: smart-traffic
+    literals:
+      - SMART_TRAFFIC_QUEUE_URL=http://queue:9324/000000000000/events.fifo
+      - SMART_TRAFFIC_REJECTED_QUEUE_URL=http://queue:9324/000000000000/rejected.fifo
+      - AWS_ENDPOINT_URL_SQS=http://queue:9324
+      - AWS_DEFAULT_REGION=eu-central-1
+  - name: queue
+    files:
+      - elasticmq.conf
+secretGenerator:
+  # Not a secret: this database is reachable only inside the local cluster.
+  - name: smart-traffic
+    literals:
+      - SMART_TRAFFIC_DATABASE_URL=postgresql://traffic:local-only@database/traffic
+      - AWS_ACCESS_KEY_ID=local
+      - AWS_SECRET_ACCESS_KEY=local
+  - name: database
+    literals:
+      - POSTGRES_USER=traffic
+      - POSTGRES_DB=traffic
+      - POSTGRES_PASSWORD=local-only

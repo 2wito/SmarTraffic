@@ -10,13 +10,17 @@ import {
 
 const POLL_MS = 500;
 const STALE_AFTER_MS = 30000;
+const ZURICH = "zurich";
 
 const page = {
   connection: document.querySelector("#connection"),
   alerts: document.querySelector("#alerts"),
   junctions: document.querySelector("#junctions"),
   mainRoad: document.querySelector("#main-road"),
-  unmeasured: document.querySelector("#unmeasured"),
+  zurich: document.querySelector("#zurich-view"),
+  zurichLive: document.querySelector("#zurich-live"),
+  zurichMissing: document.querySelector("#zurich-missing"),
+  views: document.querySelectorAll(".views a"),
   template: document.querySelector("#junction-template"),
 };
 const cards = new Map();
@@ -29,7 +33,7 @@ function createCard(id) {
   const editor = createQueueEditor(root.querySelector(".queue-editor"), id);
   const map = createMap({ onLaneClick: (movementId) => editor.select(movementId) });
   root.querySelector(".map").append(map.element);
-  page.junctions.append(root);
+  (id === ZURICH ? page.zurichLive : page.junctions).append(root);
   const card = { root, map, editor };
   cards.set(id, card);
   return card;
@@ -161,8 +165,7 @@ async function refresh() {
     const status = await getStatus();
     showTimes(status);
     showSettings(status.settings);
-    page.mainRoad.hidden = status.junctions.length < 2;
-    page.unmeasured.hidden = !page.mainRoad.hidden;
+    page.zurichMissing.hidden = status.junctions.some(({ id }) => id === ZURICH);
     status.junctions.forEach(showJunction);
     showAlerts(status);
     showConnection(partsProblem(status));
@@ -172,5 +175,20 @@ async function refresh() {
   setTimeout(refresh, POLL_MS);
 }
 
+// The address holds the view, so a link or the back button leads to the right one.
+function showView() {
+  const isZurich = location.hash === `#${ZURICH}`;
+  page.zurich.hidden = !isZurich;
+  page.junctions.hidden = isZurich;
+  page.mainRoad.hidden = isZurich;
+  for (const link of page.views) {
+    if ((link.hash === `#${ZURICH}`) === isZurich) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
+  scrollTo(0, 0);
+}
+
+addEventListener("hashchange", showView);
+showView();
 listenToSettings(reportNoConnection);
 refresh();

@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: smart-traffic
+  labels:
+    # Kubernetes refuses containers here that ask for more rights than they need.
+    pod-security.kubernetes.io/enforce: restricted

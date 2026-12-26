@@ -1,4 +1,5 @@
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -8,6 +9,13 @@ from smart_traffic.domain.identifiers import JunctionId, MovementId, PhaseId
 from smart_traffic.domain.junction import Junction
 from smart_traffic.domain.movement import Direction, Movement, Turn
 from smart_traffic.domain.signal import Phase
+
+
+@pytest.fixture(autouse=True)
+def without_installed_recording(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Give the same city to the tests on a computer that has the data of Zurich."""
+    monkeypatch.setattr("smart_traffic.recording.commands.USUAL_PLACE", tmp_path / "none.gz")
+
 
 type JunctionFactory = Callable[..., Junction]
 

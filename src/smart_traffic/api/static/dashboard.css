@@ -96,6 +96,21 @@ h1, h2, p, ul { margin: 0; padding: 0; }
 .speed input { width: 10rem; accent-color: var(--sign); }
 .speed output { min-width: 4.5rem; font-weight: 600; }
 
+.views { display: flex; justify-content: center; gap: 0.5rem; margin-block-end: 1rem; }
+.views a {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0.3rem 1.1rem;
+  border: 2px solid var(--sign);
+  border-radius: 6px;
+  color: var(--ink);
+  font-weight: 600;
+  text-align: center;
+  text-decoration: none;
+}
+.views a[aria-current] { background: var(--sign); color: #fff; }
+
 .connection {
   margin-block-end: 1rem;
   padding: 0.6rem 1rem;
@@ -198,6 +213,42 @@ table { width: 100%; margin-block-start: 0.5rem; border-collapse: collapse; font
 th, td { padding: 0.35rem 0.25rem; border-block-end: 1px solid var(--rule); text-align: start; }
 thead th { color: var(--ink-soft); font-weight: 400; }
 tbody th { font-weight: 400; }
+
+.junctions[hidden], .zurich[hidden] { display: none; }
+.zurich {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(24rem, 100%), 1fr));
+  gap: 2rem clamp(2rem, 5vw, 4rem);
+  margin-block: 1.25rem 2rem;
+}
+.zurich-live, .report { min-width: 0; }
+.report { max-width: 38rem; }
+.report h2 { font-size: clamp(1.6rem, 4vw, 2.2rem); line-height: 1.2; }
+.report h3 { margin: 1.75rem 0 0.25rem; font-size: 1.15rem; }
+.report > p { margin-block-start: 0.75rem; }
+.report dl { margin: 0; }
+.report dt { margin-block-start: 0.75rem; font-weight: 600; }
+.report dd { margin: 0; }
+.report a { color: inherit; }
+.source { color: var(--ink-soft); font-size: 0.9rem; }
+.waits { margin-block: 1.25rem; font-size: 1rem; }
+.waits caption { padding-block-end: 0.35rem; color: var(--ink-soft); text-align: start; }
+.waits th, .waits td { padding-block: 0.5rem; border: 0; }
+.waits th { width: 11rem; }
+.waits td { white-space: nowrap; }
+.waits .ours { font-weight: 700; }
+.waits .ours th { font-weight: 700; }
+.bar {
+  display: inline-block;
+  height: 1.1rem;
+  margin-inline-end: 0.4rem;
+  background: var(--ink-soft);
+  vertical-align: -0.15rem;
+}
+/* The lengths follow the seconds: 20.0, 17.6 and 16.9. */
+.bar.real { width: 65%; }
+.bar.usual { width: 57.2%; }
+.bar.smart { width: 54.9%; background: var(--sign); }
 
 .legend {
   display: flex;

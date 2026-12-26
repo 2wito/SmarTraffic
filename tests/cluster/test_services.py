@@ -144,6 +144,17 @@ def test_nonsense_is_put_aside_and_does_not_hold_up_the_rest(cluster: Cluster) -
     assert_moving(cluster)
 
 
+def test_services_prepare_the_same_city_at_the_same_time(cluster: Cluster) -> None:
+    for table in ("road_links", "phase_movements", "phases", "movements", "junctions", "city"):
+        cluster.database.execute(f"DELETE FROM {table}")
+
+    processes = [cluster.run("prepare") for _ in range(4)]
+
+    assert [process.wait() for process in processes] == [0] * 4
+    assert cluster.value("SELECT count(*) AS value FROM junctions") == 3
+    assert cluster.value("SELECT count(*) AS value FROM road_links") == 4
+
+
 def test_preparing_again_changes_nothing(cluster: Cluster) -> None:
     before = CityRepository(cluster.database).read()
 
@@ -185,29 +196,33 @@ def test_dashboard_controls_the_other_services(cluster: Cluster) -> None:
     assert cluster.stop("dashboard") in {0, -signal.SIGTERM}
 
 
-def test_recorded_traffic_needs_the_recorded_junction(cluster: Cluster, tmp_path: Path) -> None:
-    hours = 24 * 16 * 3600
+def test_real_junction_is_added_to_a_city_that_already_runs(
+    cluster: Cluster, tmp_path: Path
+) -> None:
+    seconds = 16 * 24 * 3600
     recording = Recording(
         started_at=datetime(2019, 1, 7, tzinfo=UTC),
-        seconds=hours,
-        arrivals={NORTH: tuple(range(0, hours, 9)), EAST: tuple(range(0, hours, 7))},
+        seconds=seconds,
+        arrivals={NORTH: tuple(range(0, seconds, 9)), EAST: tuple(range(0, seconds, 7))},
         greens={NORTH: (), EAST: ()},
         disturbed=(),
     )
-    recording.save(tmp_path / "recording.gz")
-    options = ("--recording", str(tmp_path / "recording.gz"))
+    start_all(cluster)
+    cluster.kill("connector")
+    (tmp_path / "data").mkdir()
+    recording.save(tmp_path / "data" / "zurich.json.gz")
 
-    assert cluster.run("connector", *options).wait() == 2
-    assert "but the traffic is of ['zurich']" in cluster.log("connector")
+    assert cluster.run("connector").wait() == 2
+    assert "zurich" in cluster.log("connector")
 
-    for table in ("road_links", "phase_movements", "phases", "movements", "junctions", "city"):
-        cluster.database.execute(f"DELETE FROM {table}")
-    assert cluster.run("prepare", "--city", "zurich").wait() == 0
-    cluster.start("ingest", "controller")
-    connector = cluster.run("connector", *options)
-    try:
-        assert_moving(cluster)
-    finally:
-        connector.terminate()
-        connector.wait()
+    assert cluster.run("prepare").wait() == 0
+    cluster.kill("controller")
+    cluster.start("controller", "connector")
+    wait_until(
+        lambda: cluster.value(
+            "SELECT count(*) AS value FROM green_periods "
+            "WHERE junction_id = 'zurich' AND mode = 'adaptive'"
+        )
+    )
+    cluster.drain()
     assert cluster.missing_events() == {}
