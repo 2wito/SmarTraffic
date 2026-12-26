@@ -296,7 +296,7 @@ def test_page_fits_every_screen(page: Page, site: Site, width: int) -> None:
 def test_everything_can_be_reached_with_the_keyboard(page: Page, site: Site) -> None:
     open_page(page, site)
     reached = []
-    for _ in range(9):
+    for _ in range(10):
         page.keyboard.press("Tab")
         reached.append(page.evaluate("document.activeElement.id || document.activeElement.tagName"))
 

@@ -9,6 +9,7 @@ from random import Random
 import pytest
 
 from smart_traffic.__main__ import main
+from smart_traffic.domain.identifiers import MovementId
 from smart_traffic.recording.comparison import RecordedLights, compare_with_recording
 from smart_traffic.recording.recording import (
     InvalidRecordingError,
