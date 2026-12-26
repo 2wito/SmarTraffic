@@ -120,4 +120,5 @@ jobs:
         run: |
           terraform providers lock -platform=windows_amd64 -platform=linux_amd64 \
             -platform=darwin_arm64 > /dev/null
+          git add --intent-to-add .terraform.lock.hcl
           git diff --exit-code .terraform.lock.hcl || { cat .terraform.lock.hcl; exit 1; }

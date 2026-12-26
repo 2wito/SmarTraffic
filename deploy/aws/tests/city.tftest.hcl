@@ -4,6 +4,20 @@ mock_provider "aws" {
   mock_data "aws_availability_zones" {
     defaults = { names = ["zone-a", "zone-b", "zone-c"] }
   }
+
+  # AWS checks the form of these identifiers.
+  mock_resource "aws_iam_role" {
+    defaults = { arn = "arn:aws:iam::123456789012:role/any" }
+  }
+  mock_resource "aws_sqs_queue" {
+    defaults = { arn = "arn:aws:sqs:eu-central-1:123456789012:any.fifo" }
+  }
+  mock_resource "aws_s3_bucket" {
+    defaults = { arn = "arn:aws:s3:::any" }
+  }
+  mock_resource "aws_launch_template" {
+    defaults = { id = "lt-0123456789abcdef0", latest_version = 1 }
+  }
 }
 mock_provider "random" {}
 mock_provider "http" {
