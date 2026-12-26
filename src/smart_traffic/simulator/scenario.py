@@ -69,10 +69,16 @@ class ScenarioOptions:
         """Return the main road."""
         return example_roads()
 
-    def simulate(self, started_at: datetime, run_id: str = "sim") -> TrafficSimulation:
-        """Return its traffic."""
+    def simulate(
+        self,
+        started_at: datetime,
+        run_id: str = "sim",
+        *,
+        others: Sequence[SimulatedJunction] = (),
+    ) -> TrafficSimulation:
+        """Return its traffic, together with that of other junctions."""
         return TrafficSimulation(
-            example_city(),
+            [*example_city(), *others],
             started_at,
             self.seed,
             links=example_roads(),

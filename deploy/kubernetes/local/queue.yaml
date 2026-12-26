@@ -1,0 +1,66 @@
+# Behaves like Amazon SQS, but keeps the messages only in memory.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: queue
+spec:
+  replicas: 1
+  strategy:
+    # Two queues at the same time would each hold a part of the messages.
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: queue
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: queue
+    spec:
+      automountServiceAccountToken: false
+      # Variables such as QUEUE_PORT would otherwise confuse the server.
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: elasticmq
+          image: softwaremill/elasticmq-native:1.6.16
+          ports:
+            - name: sqs
+              containerPort: 9324
+          readinessProbe:
+            tcpSocket:
+              port: sqs
+            periodSeconds: 3
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: config
+              mountPath: /opt/elasticmq.conf
+              subPath: elasticmq.conf
+      volumes:
+        - name: config
+          configMap:
+            name: queue
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: queue
+spec:
+  selector:
+    app.kubernetes.io/name: queue
+  ports:
+    - name: sqs
+      port: 9324

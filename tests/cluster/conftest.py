@@ -111,6 +111,7 @@ class Cluster:
             return subprocess.Popen(
                 [sys.executable, "-m", "smart_traffic", command, *options],
                 env=self._environment,
+                cwd=self._logs,
                 stdout=log,
                 stderr=subprocess.STDOUT,
             )

@@ -66,6 +66,12 @@ class PostgresDatabase:
         with self._connection.transaction():
             schema.migrate(self._connection)
 
+    def wait_for_turn(self, name: str) -> None:
+        """Let others with this name finish their transaction first."""
+        self._connection.execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (f"smart-traffic/{name}",)
+        )
+
     def claim(self, name: str) -> bool:
         """Become the only one with this name until this connection ends.
 

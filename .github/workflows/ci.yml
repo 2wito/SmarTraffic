@@ -80,3 +80,22 @@ jobs:
         run: ./deploy/check.sh
       - if: failure()
         run: docker compose ps --all && docker compose logs --tail 80
+
+  kubernetes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build --tag smart-traffic:local .
+      - run: kind create cluster --wait 120s
+      - run: kind load docker-image smart-traffic:local
+      - run: kubectl apply -k deploy/kubernetes/local
+      - name: Everything is deleted and comes back
+        run: ./deploy/kubernetes/check.sh
+      - name: Applying the same again changes nothing
+        run: kubectl diff -k deploy/kubernetes/local
+      - if: failure()
+        run: |
+          kubectl --namespace smart-traffic get pods,events --output wide
+          kubectl --namespace smart-traffic logs --all-containers --prefix --tail 40 \
+            --selector app.kubernetes.io/part-of=smart-traffic

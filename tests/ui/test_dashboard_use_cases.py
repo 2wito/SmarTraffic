@@ -170,7 +170,7 @@ def test_vehicles_can_be_added_and_removed(page: Page, site: Site) -> None:
     result = editor.get_by_role("status")
     editor.get_by_role("combobox", name="שינוי תור").select_option(label="שמאלה ממזרח")
     remove = editor.get_by_role("button", name="הורד רכב")
-    for _ in range(9):
+    for _ in range(11):
         remove.click()
         page.wait_for_timeout(100)
     expect(result).to_have_text("אין רכבים בנתיב.")
@@ -246,6 +246,24 @@ def test_lost_connection_is_announced_and_recovers(page: Page, make_site: SiteFa
 # Layout and accessibility
 
 
+def test_person_switches_to_the_real_junction_and_back(page: Page, site: Site) -> None:
+    page.goto(site.url)
+    city, zurich = page.locator("#junctions"), page.locator("#zurich-view")
+    expect(page.locator("#junctions .junction")).to_have_count(3)
+    expect(zurich).to_be_hidden()
+
+    page.get_by_role("link", name="צומת אמיתי בציריך").click()
+    expect(zurich).to_contain_text("חסכנו 3.1 שניות לכל רכב")
+    expect(zurich).to_contain_text("קובץ הנתונים לא הותקן")
+    expect(city).to_be_hidden()
+    page.reload()
+    expect(zurich).to_be_visible()
+
+    page.go_back()
+    expect(city).to_be_visible()
+    expect(zurich).to_be_hidden()
+
+
 def test_stopped_service_is_named_until_it_works_again(
     page: Page, site: Site, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -278,12 +296,13 @@ def test_page_fits_every_screen(page: Page, site: Site, width: int) -> None:
 def test_everything_can_be_reached_with_the_keyboard(page: Page, site: Site) -> None:
     open_page(page, site)
     reached = []
-    for _ in range(9):
+    for _ in range(10):
         page.keyboard.press("Tab")
         reached.append(page.evaluate("document.activeElement.id || document.activeElement.tagName"))
 
-    assert reached[:4] == ["smart-lights", "green-wave", "speed", "SELECT"]
-    assert reached[4:8] == ["BUTTON", "BUTTON", "BUTTON", "SUMMARY"]
+    assert reached[:2] == ["A", "A"]
+    assert reached[2:6] == ["smart-lights", "green-wave", "speed", "SELECT"]
+    assert reached[6:10] == ["BUTTON", "BUTTON", "BUTTON", "SUMMARY"]
 
 
 def test_junction_ids_match_the_system(site: Site) -> None:

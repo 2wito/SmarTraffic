@@ -77,7 +77,7 @@ class ConnectorRole:
             for junction in SqlJunctionRepository(self._database).list_all()
         }
         expected = {junction.junction_id for junction in self._scenario.junctions()}
-        if expected != self._junctions.keys():
+        if not expected <= self._junctions.keys():
             raise WrongCityError(
                 f"The database holds the junctions {sorted(self._junctions)}, "
                 f"but the traffic is of {sorted(expected)}."

@@ -9,6 +9,7 @@ from random import Random
 import pytest
 
 from smart_traffic.__main__ import main
+from smart_traffic.domain.identifiers import MovementId
 from smart_traffic.recording.comparison import RecordedLights, compare_with_recording
 from smart_traffic.recording.recording import (
     InvalidRecordingError,
@@ -16,8 +17,9 @@ from smart_traffic.recording.recording import (
     Recording,
     WeeklyDemand,
 )
-from smart_traffic.recording.scenario import RecordedScenario
+from smart_traffic.recording.scenario import CityWithZurich
 from smart_traffic.recording.zurich import EAST, JUNCTION, NORTH, read_archive, rush_days
+from smart_traffic.simulator.scenario import ScenarioOptions
 
 COLUMNS = ["time", *(f"d{n}" for n in range(1, 11)), *(f"sg{n}" for n in range(1, 13))]
 START = datetime(2019, 1, 7, 5, tzinfo=UTC)
@@ -199,13 +201,17 @@ def test_disturbed_time_does_not_count() -> None:
 
 def test_recorded_junction_is_simulated_with_real_arrivals() -> None:
     recording = make_recording(seconds=16 * 24 * HOUR)
-    simulation = RecordedScenario(recording).simulate(START)
+    city = CityWithZurich(ScenarioOptions(), recording)
+    red = {item.junction_id: frozenset[MovementId]() for item in city.junctions()}
+    simulation = city.simulate(START)
 
-    events = [
-        event for _ in range(60) for event in simulation.step({JUNCTION.junction_id: frozenset()})
+    events = [event for _ in range(60) for event in simulation.step(red)]
+
+    seconds = [
+        (event.occurred_at - START).total_seconds()
+        for event in events
+        if event.junction_id == JUNCTION.junction_id
     ]
-
-    seconds = [(event.occurred_at - START).total_seconds() for event in events]
     assert seconds == [3, 7, 23, 43]
 
 

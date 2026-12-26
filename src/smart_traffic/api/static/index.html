@@ -14,6 +14,11 @@
     <p id="simulated-clock" class="simulated-clock"></p>
   </header>
 
+  <nav class="views" aria-label="בחירת תצוגה">
+    <a href="#city">העיר המדומה</a>
+    <a href="#zurich">צומת אמיתי בציריך</a>
+  </nav>
+
   <section class="controls" aria-label="שליטה בסימולציה">
     <label class="switch"><input type="checkbox" role="switch" id="smart-lights"> <span>רמזור חכם</span></label>
     <label class="switch"><input type="checkbox" role="switch" id="green-wave"> <span>גל ירוק</span></label>
@@ -25,14 +30,47 @@
   <p id="connection" class="connection" role="status" hidden></p>
   <ul id="alerts" class="alerts" aria-live="assertive"></ul>
 
-  <main id="junctions" class="junctions"></main>
+  <main>
+    <div id="junctions" class="junctions"></div>
+    <section id="zurich-view" class="zurich" hidden>
+      <div id="zurich-live" class="zurich-live">
+        <p id="zurich-missing">התנועה המוקלטת לא מוצגת, כי קובץ הנתונים לא הותקן במחשב הזה. ההוראות נמצאות ב־README.</p>
+      </div>
+      <article class="report">
+        <h2>חסכנו 3.1 שניות לכל רכב</h2>
+        <p>נתנו לרמזור שלנו את הרכבים שהגיעו באמת לצומת הזה בינואר ובפברואר 2019, והשווינו לרמזור שפעל שם באותו זמן. ההמתנה ירדה ב־16%.</p>
+        <table class="waits">
+          <caption>המתנה ממוצעת לרכב, בשניות</caption>
+          <tbody>
+            <tr><th scope="row">הרמזור האמיתי</th><td><span class="bar real"></span> 20.0</td></tr>
+            <tr><th scope="row">זמנים קבועים טובים</th><td><span class="bar usual"></span> 17.6</td></tr>
+            <tr class="ours"><th scope="row">הרמזור שלנו</th><td><span class="bar smart"></span> 16.9</td></tr>
+          </tbody>
+        </table>
+        <p>המדידה כוללת 61,683 זיהויי רכב ב־43 ימי חול, בין 06:00 ל־20:00. ביחד אלה כ־53 שעות המתנה פחות.</p>
+        <h3>למה לא חסכנו יותר</h3>
+        <dl>
+          <dt>הצומת לא היה עמוס</dt>
+          <dd>בכל מחזור של 48 שניות הגיעו בממוצע פחות מארבעה רכבים. כשאין פקק, אין הרבה מה לקצר.</dd>
+          <dt>היו בו הולכי רגל</dt>
+          <dd>27 מתוך 48 השניות עוברות בין ירוק לירוק, בעיקר כדי שהולכי הרגל יספיקו לחצות. לא נגענו בזמן הזה, אז נשארו רק 21 שניות לחלק בין הרכבים.</dd>
+          <dt>הרמזור האמיתי עשה יותר מאיתנו</dt>
+          <dd>הוא נתן עדיפות גם לחשמליות. את הזמן שבו עברה חשמלית, ו־90 שניות אחריה, לא ספרנו לאף אחד.</dd>
+          <dt>גם זמנים קבועים טובים עוזרים כאן</dt>
+          <dd>לעומתם חסכנו רק 0.7 שנייה לרכב, שהן 4%. בעיר המדומה והעמוסה חסכנו 25%.</dd>
+        </dl>
+        <h3>מה אמיתי ומה מדומה</h3>
+        <p>זמני ההגעה של הרכבים והרמזור המקורי הוקלטו בשטח. היציאה של הרכבים ברמזור שלנו היא סימולציה. רק בצפון ובמזרח יש גלאי שסופר רכבים, ולכן במפה מוצגים רק שני הכבישים האלה.</p>
+        <p class="source">הנתונים: <a href="https://doi.org/10.3929/ethz-b-000556642">ETH Zurich, צומת עירוני עם רמזור מופעל תנועה</a></p>
+      </article>
+    </section>
+  </main>
 
   <footer class="legend">
     <span><i class="swatch light"></i> זורם, מתחת ל־4</span>
     <span><i class="swatch moderate"></i> עמוס, 4 עד 6.9</span>
     <span><i class="swatch heavy"></i> פקוק, 7 ומעלה</span>
     <span>כל מלבן הוא רכב שממתין. הנתיב הסמוך לקו האמצע פונה שמאלה. צבע קו העצירה הוא צבע הרמזור.</span>
-    <span id="unmeasured" hidden>מוצגים רק נתיבים שיש בהם גלאי שסופר רכבים. כביש ריק במפה הוא כביש בלי מדידה.</span>
     <span id="main-road">הכביש הראשי: צומת המרכז בצפון, צומת התחנה באמצע וצומת הפארק בדרום.</span>
   </footer>
 

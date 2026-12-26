@@ -1,0 +1,49 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dashboard
+  labels:
+    runs: smart-traffic
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: dashboard
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: dashboard
+    spec:
+      containers:
+        - name: service
+          args: ["dashboard"]
+          ports:
+            - name: http
+              containerPort: 8000
+          # Whether the other services work is shown on the page. A restart of the
+          # dashboard would not help them, so it is no part of these checks.
+          livenessProbe: &alive
+            httpGet:
+              path: /api/alive
+              port: http
+              httpHeaders:
+                - name: Host
+                  value: localhost
+            periodSeconds: 10
+            timeoutSeconds: 5
+          readinessProbe:
+            <<: *alive
+            periodSeconds: 3
+---
+# Has no address outside of the cluster, because there is no login.
+apiVersion: v1
+kind: Service
+metadata:
+  name: dashboard
+spec:
+  selector:
+    app.kubernetes.io/name: dashboard
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
