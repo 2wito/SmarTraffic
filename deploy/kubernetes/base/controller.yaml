@@ -15,6 +15,7 @@ spec:
       labels:
         app.kubernetes.io/name: controller
     spec:
+      serviceAccountName: controller
       containers:
         - name: service
           args: ["controller"]
@@ -24,3 +25,9 @@ spec:
             initialDelaySeconds: 20
             periodSeconds: 20
             timeoutSeconds: 10
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: controller
+automountServiceAccountToken: false

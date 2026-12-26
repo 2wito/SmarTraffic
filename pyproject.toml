@@ -25,7 +25,7 @@ dev = [
     "pytest>=8.2",
     "pytest-cov>=7.0",
     "ruff>=0.6",
-    "types-boto3[sqs]>=1.40",
+    "types-boto3[s3,sqs]>=1.40",
 ]
 
 [tool.hatch.build.targets.wheel]
@@ -52,7 +52,7 @@ fail_under = 95
 [tool.mypy]
 strict = true
 python_version = "3.12"
-files = ["src", "tests"]
+files = ["src", "tests", "deploy"]
 mypy_path = "src"
 explicit_package_bases = true
 

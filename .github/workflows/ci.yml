@@ -99,3 +99,25 @@ jobs:
           kubectl --namespace smart-traffic get pods,events --output wide
           kubectl --namespace smart-traffic logs --all-containers --prefix --tail 40 \
             --selector app.kubernetes.io/part-of=smart-traffic
+
+  # Plans everything with an imitation of AWS: no account and no costs.
+  terraform:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: deploy/aws
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+      - run: terraform fmt -check -diff
+      - run: terraform init -input=false -backend=false
+      - run: terraform validate
+      - run: terraform test
+      - name: Checksums of the providers for all systems
+        run: |
+          terraform providers lock -platform=windows_amd64 -platform=linux_amd64 \
+            -platform=darwin_arm64 > /dev/null
+          git diff --exit-code .terraform.lock.hcl || { cat .terraform.lock.hcl; exit 1; }

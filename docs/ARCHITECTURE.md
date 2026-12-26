@@ -219,7 +219,7 @@ and the queues are filled again from the last measurement.
 ## Kubernetes
 
 `deploy/kubernetes/base` holds the four services, and an overlay adds what they need: `local`
-brings a database and a queue of its own, and a later one for AWS will use RDS and SQS.
+brings a database and a queue of its own, and the one for AWS uses RDS and SQS.
 
 - An init container runs `prepare` before every service. The first one creates the city and
   the others find it ready, so no order of starting is needed.
@@ -232,6 +232,32 @@ brings a database and a queue of its own, and a later one for AWS will use RDS a
 - The dashboard has no login, so nothing outside of the cluster can reach it.
 
 `check.sh` deletes every part in turn. CI runs it on a new cluster.
+
+## AWS
+
+`deploy/aws` is Terraform, and `city.py` runs it, uploads the image and writes the overlay
+`deploy/kubernetes/aws`, which git ignores because it holds a password.
+
+| Part | Choice | Why |
+|---|---|---|
+| Cluster | EKS, one `m7i-flex.large` | The AWS Free plan accepts this type |
+| Database | RDS for PostgreSQL, `db.t4g.micro` | Private: only the cluster reaches it |
+| Queue | SQS FIFO | Nothing to run, and messages survive |
+| Recording | S3 | Too large for the image, and not in git |
+| Network | No NAT gateway | It would cost more than the database |
+| Dashboard | No public address | It has no login yet |
+
+- **No stored keys.** Every service has a role of its own through EKS Pod Identity. The
+  controller, for example, cannot touch the queue.
+- **The control plane** answers only the address of the computer that ran `up`.
+- **Everything can be deleted.** Kubernetes creates nothing in AWS by itself, so `down`
+  leaves nothing behind that Terraform does not know.
+- **The state** is a local file with the database password. That suits one person. A team
+  would keep it encrypted in S3.
+- `terraform test` checks these rules on a plan with an imitation of AWS.
+
+One server in one zone is a single point of failure. That is a choice for a demonstration:
+`node_count = 2` and `multi_az` would remove it, for more money.
 
 ## Recorded traffic
 
