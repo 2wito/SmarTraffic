@@ -15,6 +15,7 @@ spec:
       labels:
         app.kubernetes.io/name: ingest
     spec:
+      serviceAccountName: ingest
       containers:
         - name: service
           args: ["ingest"]
@@ -24,3 +25,9 @@ spec:
             initialDelaySeconds: 20
             periodSeconds: 20
             timeoutSeconds: 10
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ingest
+automountServiceAccountToken: false

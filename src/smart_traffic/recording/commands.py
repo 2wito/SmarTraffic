@@ -1,9 +1,15 @@
 """Commands that work with recorded traffic."""
 
 import argparse
+import os
 import sys
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Final
+
+import boto3
+from boto3.exceptions import S3TransferFailedError
+from botocore.exceptions import BotoCoreError, ClientError
 
 from smart_traffic.recording.comparison import (
     RecordedLights,
@@ -19,6 +25,8 @@ if TYPE_CHECKING:
     from argparse import _SubParsersAction
 
 USUAL_PLACE: Final = Path("data") / "zurich.json.gz"
+ADDRESS_VARIABLE: Final = "SMART_TRAFFIC_RECORDING"
+"""Where the file is in Amazon S3, such as ``s3://bucket/zurich.json.gz``."""
 NAMES: Final = frozenset({"convert-recording", "compare-recording"})
 
 
@@ -53,10 +61,24 @@ def read_scenario(options: argparse.Namespace) -> Scenario:
 
 
 def find_recording(options: argparse.Namespace) -> Recording | None:
-    """Return the recording that was asked for, or the one in the usual place."""
+    """Return the recording that was asked for, or the one in S3 or in the usual place."""
     if options.recording is not None:
         return Recording.load(options.recording)
+    address = os.environ.get(ADDRESS_VARIABLE)
+    if address:
+        return _download(address)
     return Recording.load(USUAL_PLACE) if USUAL_PLACE.exists() else None
+
+
+def _download(address: str) -> Recording:
+    bucket, _, key = address.removeprefix("s3://").partition("/")
+    with TemporaryDirectory() as directory:
+        path = Path(directory) / "recording.gz"
+        try:
+            boto3.client("s3").download_file(bucket, key, str(path))
+        except (BotoCoreError, ClientError, S3TransferFailedError) as error:
+            raise InvalidRecordingError(f"{address} cannot be read: {error}") from error
+        return Recording.load(path)
 
 
 def execute(options: argparse.Namespace) -> int:
