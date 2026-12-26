@@ -14,7 +14,7 @@ from smart_traffic.infrastructure.postgres.database import PostgresDatabase
 from smart_traffic.infrastructure.sql.congestion_repository import SqlCongestionRepository
 from smart_traffic.infrastructure.sql.green_period_repository import SqlGreenPeriodRepository
 from smart_traffic.infrastructure.sql.junction_repository import SqlJunctionRepository
-from smart_traffic.simulator.scenario import ScenarioOptions, simulate_example_city
+from smart_traffic.simulator.scenario import Scenario
 from smart_traffic.simulator.simulation import STEP, TrafficSimulation
 
 STANDBY_SECONDS: Final = 1.0
@@ -22,6 +22,10 @@ LONGEST_PAUSE_SECONDS: Final = 0.1
 INSTANT: Final = timedelta(microseconds=1)
 # After a longer break the city continues where it stood, instead of catching up.
 LONGEST_DELAY: Final = 5 * LONGEST_LEAD
+
+
+class WrongCityError(Exception):
+    """The database was prepared for other junctions than those of the scenario."""
 
 
 class ConnectorRole:
@@ -32,7 +36,7 @@ class ConnectorRole:
     """
 
     def __init__(
-        self, database: PostgresDatabase, clock: Clock, outbox: Outbox, scenario: ScenarioOptions
+        self, database: PostgresDatabase, clock: Clock, outbox: Outbox, scenario: Scenario
     ) -> None:
         self._database = database
         self._clock = clock
@@ -67,11 +71,17 @@ class ConnectorRole:
     def _start(self) -> TrafficSimulation:
         state = self._city.read()
         run_id = f"sim-{uuid4().hex[:12]}"
-        simulation = simulate_example_city(state.reached, self._scenario, run_id)
+        simulation = self._scenario.simulate(state.reached, run_id)
         self._junctions = {
             junction.junction_id: junction
             for junction in SqlJunctionRepository(self._database).list_all()
         }
+        expected = {junction.junction_id for junction in self._scenario.junctions()}
+        if expected != self._junctions.keys():
+            raise WrongCityError(
+                f"The database holds the junctions {sorted(self._junctions)}, "
+                f"but the traffic is of {sorted(expected)}."
+            )
         for junction_id in self._junctions:
             latest = self._congestion.get_latest(junction_id)
             for item in latest.movements if latest else ():

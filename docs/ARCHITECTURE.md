@@ -216,6 +216,22 @@ flowchart LR
 If the simulated connector crashes, the vehicles that were between two junctions disappear,
 and the queues are filled again from the last measurement.
 
+## Recorded traffic
+
+`recording/` replays the data set of a junction in Zurich
+(https://doi.org/10.3929/ethz-b-000556642). What the data showed, beyond its article:
+
+- The lights also have the value 8. It means flashing yellow, from 1 to 5 o'clock at night
+  and for half an hour on one afternoon. Counted as red, it makes the real lights look bad.
+- The detector on the southern road sees almost only trams, so that road is left out, like
+  the western one, which has no detector.
+- "East to north" is a right turn. One detector for it and for straight on is no problem.
+
+The comparison gives all lights the same vehicles, a cycle of 48 seconds and 27 seconds lost
+between greens, as recorded. The average wait is the time spent in queues divided by the
+number of vehicles, and only undisturbed time counts. `serve` and `connector` repeat the
+whole weeks of the recording at the same weekday and time, so a restart needs no memory.
+
 ## Database
 
 The repositories in `infrastructure/sql/` are written once, in SQL that SQLite and

@@ -9,7 +9,7 @@ from typing import Final
 
 from smart_traffic.domain.movement import Movement
 from smart_traffic.domain.sensor_event import SensorEventType
-from smart_traffic.simulator.demand import Demand
+from smart_traffic.simulator.demand import Arrivals
 
 HEADWAY: Final = timedelta(seconds=2)
 """Time between two vehicles crossing the stop line on green."""
@@ -50,7 +50,7 @@ class _Vehicle:
 class Lane:
     """Vehicles that arrive at random and leave one by one on green."""
 
-    def __init__(self, movement: Movement, demand: Demand, random: Random) -> None:
+    def __init__(self, movement: Movement, demand: Arrivals, random: Random) -> None:
         self._movement = movement
         self._demand = demand
         self._random = random

@@ -26,12 +26,15 @@ from smart_traffic.infrastructure.messaging.sqs import (
 )
 from smart_traffic.infrastructure.postgres.city_repository import CityRepository
 from smart_traffic.infrastructure.postgres.database import PostgresDatabase, PostgresPool
-from smart_traffic.roles.connector import ConnectorRole
+from smart_traffic.recording.commands import read_scenario
+from smart_traffic.recording.recording import InvalidRecordingError
+from smart_traffic.recording.zurich import JUNCTION
+from smart_traffic.roles.connector import ConnectorRole, WrongCityError
 from smart_traffic.roles.controller import ControllerRole
 from smart_traffic.roles.dashboard import RemoteCity
 from smart_traffic.roles.ingest import IngestRole
 from smart_traffic.roles.service import LifeSign, Role, run_service
-from smart_traffic.simulator.scenario import ScenarioOptions, example_city, example_roads
+from smart_traffic.simulator.scenario import example_city, example_roads
 
 if TYPE_CHECKING:
     from argparse import _SubParsersAction
@@ -54,6 +57,9 @@ def add_to(
     """Add the commands and return the one of the connector, which simulates traffic."""
     prepare = commands.add_parser("prepare", help="create the city in the shared database")
     prepare.add_argument("--speed", type=float, default=10, help="1 is real time")
+    prepare.add_argument(
+        "--city", choices=("example", "zurich"), default="example", help="junctions to create"
+    )
     commands.add_parser(CityPart.INGEST, help="store the events from the queue")
     commands.add_parser(CityPart.CONTROLLER, help="measure the traffic and run the lights")
     commands.add_parser("dashboard", help="show the city that the services run")
@@ -83,6 +89,9 @@ def execute(options: argparse.Namespace, source: TimeSource) -> int:
             if options.command == "dashboard":
                 return _show_dashboard(url, clock)
             return _run_part(CityPart(options.command), options, url, clock)
+    except (InvalidRecordingError, WrongCityError) as error:
+        print(error, file=sys.stderr)
+        return 2
     except MissingVariableError as error:
         print(f"The environment variable {error} is not set.", file=sys.stderr)
         return 2
@@ -105,10 +114,13 @@ def _prepare(options: argparse.Namespace, url: str, clock: Clock) -> int:
         with database.transaction():
             application = build_application(database, clock)
             if not application.junctions.list_all():
-                for simulated in example_city():
-                    application.junctions.add(simulated.junction)
-                for road in example_roads():
-                    application.roads.add(road)
+                if options.city == "zurich":
+                    application.junctions.add(JUNCTION)
+                else:
+                    for simulated in example_city():
+                        application.junctions.add(simulated.junction)
+                    for road in example_roads():
+                        application.roads.add(road)
             CityRepository(database).create(CityState(now, now, now, now, options.speed))
     print("The city is ready.")
     return 0
@@ -140,7 +152,7 @@ def _run_part(part: CityPart, options: argparse.Namespace, url: str, clock: Cloc
         consumer = SqsEventConsumer(connect(), queue_url, os.environ.get(REJECTED_QUEUE_VARIABLE))
         run(lambda database: IngestRole(database, clock, consumer))
         return 0
-    scenario = ScenarioOptions.of(options)
+    scenario = read_scenario(options)
     with Outbox(SqsEventPublisher(connect(), queue_url)) as outbox:
         run(lambda database: ConnectorRole(database, clock, outbox, scenario))
     return 0

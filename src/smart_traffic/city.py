@@ -8,12 +8,7 @@ from smart_traffic.bootstrap import Application, build_application, build_contro
 from smart_traffic.infrastructure.sql.database import Database
 from smart_traffic.simulator.clock import SimulatedClock
 from smart_traffic.simulator.runner import SimulationRunner
-from smart_traffic.simulator.scenario import (
-    ScenarioOptions,
-    example_city,
-    example_roads,
-    simulate_example_city,
-)
+from smart_traffic.simulator.scenario import Scenario
 from smart_traffic.simulator.simulation import TrafficSimulation
 
 
@@ -30,17 +25,17 @@ class City:
 def build_city(
     database: Database,
     started_at: datetime,
-    scenario: ScenarioOptions,
+    scenario: Scenario,
     policy: ControlPolicy,
 ) -> City:
     """Store the junctions of the example city in a new database and connect them."""
     clock = SimulatedClock(started_at)
-    simulation = simulate_example_city(started_at, scenario)
+    simulation = scenario.simulate(started_at)
     database.migrate()
     application = build_application(database, clock)
-    for simulated in example_city():
-        application.junctions.add(simulated.junction)
-    for road in example_roads():
+    for junction in scenario.junctions():
+        application.junctions.add(junction)
+    for road in scenario.roads():
         application.roads.add(road)
     control = build_control(database, clock, policy)
     runner = SimulationRunner(
